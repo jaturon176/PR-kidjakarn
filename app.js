@@ -1,0 +1,1502 @@
+/**
+ * ระบบสารสนเทศงานกิจการนักเรียน โรงเรียนพนมดงรักวิทยา
+ * Firebase Realtime Database + Cloudinary Image Upload
+ */
+
+const CONFIG = {
+  FIREBASE_DB_URL: 'https://pr-kidjakan-default-rtdb.asia-southeast1.firebasedatabase.app',
+  CLOUDINARY_CLOUD_NAME: 'nxv6k2n2',
+  CLOUDINARY_UPLOAD_PRESET: 'prkidjakan',
+  CLOUDINARY_UPLOAD_URL: 'https://api.cloudinary.com/v1_1/nxv6k2n2/image/upload'
+};
+
+// Initial Demo Seed Data (Used when Firebase database is empty on first run)
+const INITIAL_SEED_DATA = {
+  teachers: {
+    t_001: {
+      citizenId: '1329900123456',
+      name: 'นายสมศักดิ์ เกียรติพนม',
+      position: 'หัวหน้างานกิจการนักเรียน',
+      department: 'สังคมศึกษา ศาสนา และวัฒนธรรม / ที่ปรึกษา ม.4/1',
+      phone: '081-999-1234',
+      createdAt: '2026-11-01T08:00:00.000Z'
+    },
+    t_002: {
+      citizenId: '1329900654321',
+      name: 'นางสาววิไลพร ดงรักเจริญ',
+      position: 'เจ้าหน้าที่งานระเบียบวินัยและปกครอง',
+      department: 'ภาษาไทย / ที่ปรึกษา ม.3/2',
+      phone: '089-456-7890',
+      createdAt: '2026-11-01T08:10:00.000Z'
+    },
+    t_003: {
+      citizenId: '1329900111222',
+      name: 'นายธีรภัทร พนมรักษ์',
+      position: 'ครูเวรประจำวัน / ฝ่ายป้องกันยาเสพติด',
+      department: 'สุขศึกษาและพลศึกษา / ที่ปรึกษา ม.5/1',
+      phone: '086-321-6547',
+      createdAt: '2026-11-01T08:20:00.000Z'
+    }
+  },
+  students: {
+    s_66001: {
+      studentId: '66001',
+      name: 'นายกิตติพงศ์ รักเรียน',
+      grade: 'ม.4',
+      room: '1',
+      parentName: 'นายสมหมาย รักเรียน',
+      parentPhone: '081-234-5678',
+      score: 90,
+      status: 'ปกติ'
+    },
+    s_66002: {
+      studentId: '66002',
+      name: 'นายณัฐวุฒิ ใจกล้า',
+      grade: 'ม.5',
+      room: '2',
+      parentName: 'นางสายใจ ใจกล้า',
+      parentPhone: '082-345-6789',
+      score: 55,
+      status: 'ทัณฑ์บน'
+    },
+    s_66003: {
+      studentId: '66003',
+      name: 'นางสาวพิมพ์ชนก สุขสวัสดิ์',
+      grade: 'ม.3',
+      room: '1',
+      parentName: 'นางวรรณา สุขสวัสดิ์',
+      parentPhone: '084-555-7890',
+      score: 100,
+      status: 'ปกติ'
+    },
+    s_66004: {
+      studentId: '66004',
+      name: 'นายภาคิน พนมดงรัก',
+      grade: 'ม.6',
+      room: '1',
+      parentName: 'นายประเสริฐ พนมดงรัก',
+      parentPhone: '089-777-8899',
+      score: 75,
+      status: 'เฝ้าระวัง'
+    }
+  },
+  leaves: {
+    l_001: {
+      studentId: '66003',
+      studentName: 'นางสาวพิมพ์ชนก สุขสวัสดิ์',
+      studentClass: 'ม.3/1',
+      date: '2026-11-30',
+      timeOut: '10:30',
+      timeIn: '13:30',
+      reason: 'ไปพบทันตแพทย์ตามนัดที่โรงพยาบาลพนมดงรัก',
+      parentName: 'นางวรรณา สุขสวัสดิ์',
+      parentPhone: '084-555-7890',
+      status: 'อนุมัติแล้ว',
+      approvedBy: 'นายสมศักดิ์ เกียรติพนม',
+      createdAt: '2026-11-30T03:00:00.000Z'
+    },
+    l_002: {
+      studentId: '66001',
+      studentName: 'นายกิตติพงศ์ รักเรียน',
+      studentClass: 'ม.4/1',
+      date: '2026-11-30',
+      timeOut: '13:00',
+      timeIn: '15:30',
+      reason: 'ผู้ปกครองมารับไปต่ออายุบัตรประชาชนที่ที่ว่าการอำเภอพนมดงรัก',
+      parentName: 'นายสมหมาย รักเรียน',
+      parentPhone: '081-234-5678',
+      status: 'รออนุมัติ',
+      approvedBy: '-',
+      createdAt: '2026-11-30T04:15:00.000Z'
+    }
+  },
+  behaviors: {
+    b_001: {
+      studentId: '66002',
+      studentName: 'นายณัฐวุฒิ ใจกล้า',
+      studentClass: 'ม.5/2',
+      category: 'สูบบุหรี่',
+      points: 20,
+      date: '2026-11-28',
+      location: 'ห้องน้ำชายหลังอาคาร 3',
+      detail: 'ตรวจพบบุหรี่ไฟฟ้าพร้อมอุปกรณ์ขณะออกตรวจพื้นที่ช่วงพักกลางวัน ได้ยึดของกลางและแจ้งผู้ปกครอง',
+      imageUrl: 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=800&q=80',
+      recordedBy: 'นายสมศักดิ์ เกียรติพนม',
+      createdAt: '2026-11-28T05:30:00.000Z'
+    },
+    b_002: {
+      studentId: '66002',
+      studentName: 'นายณัฐวุฒิ ใจกล้า',
+      studentClass: 'ม.5/2',
+      category: 'ดื่มน้ำกระท่อม',
+      points: 25,
+      date: '2026-11-29',
+      location: 'ศาลาพักผ่อนริมสนามฟุตบอล',
+      detail: 'พบขวดบรรจุน้ำต้มใบกระท่อมผสมในกระเป๋านักเรียน เชิญผู้ปกครองรับทราบและทำทัณฑ์บน',
+      imageUrl: 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=800&q=80',
+      recordedBy: 'นายธีรภัทร พนมรักษ์',
+      createdAt: '2026-11-29T07:00:00.000Z'
+    },
+    b_003: {
+      studentId: '66001',
+      studentName: 'นายกิตติพงศ์ รักเรียน',
+      studentClass: 'ม.4/1',
+      category: 'หนีเรียน',
+      points: 10,
+      date: '2026-11-29',
+      location: 'ร้านค้าข้างรั้วโรงเรียนด้านทิศเหนือ',
+      detail: 'ไม่เข้าเรียนคาบที่ 5 วิชาคณิตศาสตร์ ออกไปนั่งบริเวณริมรั้วโรงเรียน ได้ว่ากล่าวตักเตือนแล้ว',
+      imageUrl: '',
+      recordedBy: 'นางสาววิไลพร ดงรักเจริญ',
+      createdAt: '2026-11-29T08:00:00.000Z'
+    }
+  },
+  probations: {
+    p_001: {
+      studentId: '66002',
+      studentName: 'นายณัฐวุฒิ ใจกล้า',
+      studentClass: 'ม.5/2',
+      level: 'ทัณฑ์บนครั้งที่ 2',
+      date: '2026-11-29',
+      reason: 'กระทำผิดวินัยกรณีนำบุหรี่ไฟฟ้าและน้ำกระท่อมเข้ามาในบริเวณโรงเรียน',
+      parentName: 'นางสายใจ ใจกล้า',
+      condition: 'บำเพ็ญประโยชน์ทำความสะอาดลานอเนกประสงค์ 20 ชั่วโมง และรายงานตัวต่อครูฝ่ายปกครองทุกวันศุกร์',
+      status: 'อยู่ระหว่างติดตามผล',
+      recordedBy: 'นายสมศักดิ์ เกียรติพนม',
+      createdAt: '2026-11-29T08:30:00.000Z'
+    }
+  }
+};
+
+// Application State
+const STATE = {
+  currentUser: null, // { role: 'teacher'|'student', id, name, position, key }
+  currentPage: 'dashboard',
+  teachers: {},
+  students: {},
+  leaves: {},
+  behaviors: {},
+  probations: {}
+};
+
+// ================= FIREBASE REST HELPERS =================
+
+async function fbGet(path = '') {
+  try {
+    const res = await fetch(`${CONFIG.FIREBASE_DB_URL}/${path}.json`);
+    if (!res.ok) throw new Error(`Firebase HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.warn('Firebase GET fallback to local cache:', err);
+    const cached = localStorage.getItem('pr_kidjakan_cache');
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      return path ? parsed[path] : parsed;
+    }
+    return null;
+  }
+}
+
+async function fbSet(path, data) {
+  try {
+    const res = await fetch(`${CONFIG.FIREBASE_DB_URL}/${path}.json`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) throw new Error(`Firebase PUT HTTP ${res.status}`);
+    saveLocalCache();
+    return await res.json();
+  } catch (err) {
+    console.warn('Firebase PUT fallback:', err);
+    saveLocalCache();
+    return data;
+  }
+}
+
+async function fbDelete(path) {
+  try {
+    const res = await fetch(`${CONFIG.FIREBASE_DB_URL}/${path}.json`, {
+      method: 'DELETE'
+    });
+    if (!res.ok) throw new Error(`Firebase DELETE HTTP ${res.status}`);
+    saveLocalCache();
+    return true;
+  } catch (err) {
+    console.warn('Firebase DELETE fallback:', err);
+    saveLocalCache();
+    return false;
+  }
+}
+
+function saveLocalCache() {
+  localStorage.setItem('pr_kidjakan_cache', JSON.stringify({
+    teachers: STATE.teachers,
+    students: STATE.students,
+    leaves: STATE.leaves,
+    behaviors: STATE.behaviors,
+    probations: STATE.probations
+  }));
+}
+
+async function loadAllData() {
+  const data = await fbGet('');
+  if (!data || (!data.teachers && !data.students)) {
+    // Seed initial data into Firebase so the school app is immediately usable
+    STATE.teachers = { ...INITIAL_SEED_DATA.teachers };
+    STATE.students = { ...INITIAL_SEED_DATA.students };
+    STATE.leaves = { ...INITIAL_SEED_DATA.leaves };
+    STATE.behaviors = { ...INITIAL_SEED_DATA.behaviors };
+    STATE.probations = { ...INITIAL_SEED_DATA.probations };
+    await fbSet('', {
+      teachers: STATE.teachers,
+      students: STATE.students,
+      leaves: STATE.leaves,
+      behaviors: STATE.behaviors,
+      probations: STATE.probations
+    });
+  } else {
+    STATE.teachers = data.teachers || {};
+    STATE.students = data.students || {};
+    STATE.leaves = data.leaves || {};
+    STATE.behaviors = data.behaviors || {};
+    STATE.probations = data.probations || {};
+    saveLocalCache();
+  }
+  renderAllViews();
+}
+
+// ================= CLOUDINARY UPLOAD HELPER =================
+
+async function uploadToCloudinary(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('upload_preset', CONFIG.CLOUDINARY_UPLOAD_PRESET);
+  formData.append('cloud_name', CONFIG.CLOUDINARY_CLOUD_NAME);
+
+  const response = await fetch(CONFIG.CLOUDINARY_UPLOAD_URL, {
+    method: 'POST',
+    body: formData
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`อัปโหลดรูปภาพไม่สำเร็จ: ${errText}`);
+  }
+
+  const result = await response.json();
+  return result.secure_url;
+}
+
+// ================= AUTHENTICATION & LOGIN =================
+
+function switchLoginRole(role) {
+  document.getElementById('login-role').value = role;
+  const tabTeacher = document.getElementById('tab-role-teacher');
+  const tabStudent = document.getElementById('tab-role-student');
+  const idLabel = document.getElementById('login-id-label');
+  const idInput = document.getElementById('login-id-input');
+  const idHelper = document.getElementById('login-id-helper');
+
+  if (role === 'teacher') {
+    tabTeacher.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all bg-white text-blue-900 shadow-sm';
+    tabStudent.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900';
+    idLabel.textContent = 'เลขประจำตัวประชาชน 13 หลัก (สำหรับครู)';
+    idInput.placeholder = 'กรอกเลขบัตรประชาชน 13 หลัก เช่น 1329900123456';
+    idInput.maxLength = 13;
+    idHelper.textContent = '* ใช้เลขบัตรประจำตัวประชาชน 13 หลักที่ลงทะเบียนไว้ในระบบข้อมูลครู';
+  } else {
+    tabStudent.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all bg-white text-amber-900 shadow-sm';
+    tabTeacher.className = 'flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900';
+    idLabel.textContent = 'รหัสประจำตัวนักเรียน (สำหรับนักเรียน)';
+    idInput.placeholder = 'กรอกรหัสนักเรียน เช่น 66001';
+    idInput.maxLength = 10;
+    idHelper.textContent = '* ใช้รหัสนักเรียน 5 หลักในการเข้าดูข้อมูลหรือยื่นขออนุญาตออกนอกโรงเรียน';
+  }
+  idInput.value = '';
+  idInput.focus();
+}
+
+function fillDemoLogin(role, code) {
+  switchLoginRole(role);
+  document.getElementById('login-id-input').value = code;
+}
+
+async function handleLoginSubmit(e) {
+  e.preventDefault();
+  const role = document.getElementById('login-role').value;
+  const code = document.getElementById('login-id-input').value.trim();
+
+  if (!code) {
+    showToast('กรุณากรอกรหัสประจำตัว', 'warning');
+    return;
+  }
+
+  const submitBtn = document.getElementById('login-submit-btn');
+  submitBtn.disabled = true;
+  submitBtn.innerHTML = '<span>กำลังตรวจสอบข้อมูล...</span>';
+
+  await loadAllData();
+
+  if (role === 'teacher') {
+    const teacherEntry = Object.entries(STATE.teachers).find(
+      ([, t]) => String(t.citizenId).trim() === code
+    );
+
+    if (teacherEntry) {
+      const [key, t] = teacherEntry;
+      STATE.currentUser = {
+        role: 'teacher',
+        key,
+        id: t.citizenId,
+        name: t.name,
+        position: t.position || 'ครูโรงเรียนพนมดงรักวิทยา'
+      };
+    } else if (/^\d{13}$/.test(code)) {
+      // Allow any valid 13-digit Thai Citizen ID and register automatically if not found
+      const newKey = 't_' + Date.now();
+      const newTeacher = {
+        citizenId: code,
+        name: `ครูผู้ใช้งาน (${code.slice(-4)})`,
+        position: 'ครูงานกิจการนักเรียน',
+        department: 'โรงเรียนพนมดงรักวิทยา',
+        phone: '-',
+        createdAt: new Date().toISOString()
+      };
+      STATE.teachers[newKey] = newTeacher;
+      await fbSet(`teachers/${newKey}`, newTeacher);
+      STATE.currentUser = {
+        role: 'teacher',
+        key: newKey,
+        id: code,
+        name: newTeacher.name,
+        position: newTeacher.position
+      };
+      showToast('ลงทะเบียนรหัสบัตรประชาชนครูเข้าสู่ระบบเรียบร้อยแล้ว', 'success');
+    } else {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = '<i data-lucide="log-in" class="w-5 h-5"></i><span>เข้าสู่ระบบ</span>';
+      lucide.createIcons();
+      showToast('ไม่พบรหัสบัตรประชาชน หรือกรอกไม่ครบ 13 หลัก', 'danger');
+      return;
+    }
+  } else {
+    const studentEntry = Object.entries(STATE.students).find(
+      ([, s]) => String(s.studentId).trim() === code
+    );
+
+    if (studentEntry) {
+      const [key, s] = studentEntry;
+      STATE.currentUser = {
+        role: 'student',
+        key,
+        id: s.studentId,
+        name: s.name,
+        position: `นักเรียนชั้น ${s.grade}/${s.room}`
+      };
+    } else {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = '<i data-lucide="log-in" class="w-5 h-5"></i><span>เข้าสู่ระบบ</span>';
+      lucide.createIcons();
+      showToast(`ไม่พบรหัสนักเรียน "${code}" ในระบบ (ลองใช้ 66001 หรือ 66002)`, 'danger');
+      return;
+    }
+  }
+
+  localStorage.setItem('pr_kidjakan_session', JSON.stringify(STATE.currentUser));
+  submitBtn.disabled = false;
+  submitBtn.innerHTML = '<i data-lucide="log-in" class="w-5 h-5"></i><span>เข้าสู่ระบบ</span>';
+  enterAppShell();
+  showToast(`ยินดีต้อนรับ ${STATE.currentUser.name}`, 'success');
+}
+
+function enterAppShell() {
+  document.getElementById('login-view').classList.add('hidden');
+  document.getElementById('app-view').classList.remove('hidden');
+
+  const u = STATE.currentUser;
+  document.getElementById('user-display-name').textContent = u.name;
+  document.getElementById('user-display-role').textContent = u.position;
+  document.getElementById('user-avatar').textContent = u.role === 'teacher' ? 'ครู' : 'นร';
+  document.getElementById('user-avatar').className =
+    u.role === 'teacher'
+      ? 'w-10 h-10 rounded-xl bg-blue-100 text-blue-800 font-bold flex items-center justify-center text-xs shrink-0'
+      : 'w-10 h-10 rounded-xl bg-amber-100 text-amber-800 font-bold flex items-center justify-center text-xs shrink-0';
+
+  const mobileBadge = document.getElementById('mobile-user-badge');
+  mobileBadge.textContent = u.role === 'teacher' ? 'โหมดครู' : `นร. ${u.id}`;
+  mobileBadge.className = u.role === 'teacher' ? 'badge badge-info' : 'badge badge-warning';
+
+  navigateTo('dashboard');
+  renderAllViews();
+}
+
+function handleLogout() {
+  STATE.currentUser = null;
+  localStorage.removeItem('pr_kidjakan_session');
+  document.getElementById('app-view').classList.add('hidden');
+  document.getElementById('login-view').classList.remove('hidden');
+  lucide.createIcons();
+  showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
+}
+
+// ================= NAVIGATION & HEADER ACTIONS =================
+
+function toggleMobileSidebar() {
+  const sidebar = document.getElementById('app-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const isClosed = sidebar.classList.contains('-translate-x-full');
+  if (isClosed) {
+    sidebar.classList.remove('-translate-x-full');
+    backdrop.classList.remove('hidden');
+  } else {
+    sidebar.classList.add('-translate-x-full');
+    backdrop.classList.add('hidden');
+  }
+}
+
+function navigateTo(page) {
+  STATE.currentPage = page;
+  const pages = ['dashboard', 'students', 'teachers', 'leaves', 'behaviors', 'probations'];
+  pages.forEach(p => {
+    const section = document.getElementById(`view-${p}`);
+    if (section) section.classList.toggle('hidden', p !== page);
+  });
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.page === page);
+  });
+
+  // Close mobile sidebar if open
+  document.getElementById('app-sidebar').classList.add('-translate-x-full');
+  document.getElementById('sidebar-backdrop').classList.add('hidden');
+
+  updatePageHeader(page);
+  renderAllViews();
+}
+
+function updatePageHeader(page) {
+  const titleEl = document.getElementById('page-title');
+  const subEl = document.getElementById('page-subtitle');
+  const actionsEl = document.getElementById('page-header-actions');
+  const isTeacher = STATE.currentUser?.role === 'teacher';
+
+  const meta = {
+    dashboard: {
+      title: 'หน้าแดชบอร์ดงานกิจการนักเรียน',
+      sub: 'ภาพรวมสถิติความประพฤติ การขอออกนอกโรงเรียน และข้อมูลทัณฑ์บน โรงเรียนพนมดงรักวิทยา',
+      actions: `
+        <button type="button" onclick="openLeaveModal()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="door-open" class="w-4 h-4"></i>
+          <span>ขออนุญาตออกนอกโรงเรียน</span>
+        </button>
+        ${isTeacher ? `
+        <button type="button" onclick="openBehaviorModal()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="camera" class="w-4 h-4"></i>
+          <span>บันทึกพฤติกรรมด่วน</span>
+        </button>` : ''}
+      `
+    },
+    students: {
+      title: 'ฐานข้อมูลนักเรียน',
+      sub: 'จัดการรายชื่อนักเรียน คะแนนความประพฤติ และข้อมูลติดต่อผู้ปกครอง',
+      actions: isTeacher ? `
+        <button type="button" onclick="openStudentModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="user-plus" class="w-4 h-4"></i>
+          <span>เพิ่มข้อมูลนักเรียน</span>
+        </button>
+      ` : ''
+    },
+    teachers: {
+      title: 'ฐานข้อมูลครูและบุคลากร',
+      sub: 'จัดการรายชื่อครูผู้รับผิดชอบงานกิจการนักเรียนและรหัสบัตรประชาชนสำหรับเข้าสู่ระบบ',
+      actions: isTeacher ? `
+        <button type="button" onclick="openTeacherModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="user-plus" class="w-4 h-4"></i>
+          <span>เพิ่มข้อมูลครู</span>
+        </button>
+      ` : ''
+    },
+    leaves: {
+      title: 'ระบบขออนุญาตออกนอกบริเวณโรงเรียน',
+      sub: 'บันทึกใบขออนุญาตออกนอกโรงเรียน ตรวจสอบการรับรองจากผู้ปกครอง และอนุมัติคำขอ',
+      actions: `
+        <button type="button" onclick="openLeaveModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>ยื่นขออนุญาตออกนอกโรงเรียน</span>
+        </button>
+      `
+    },
+    behaviors: {
+      title: 'ระบบบันทึกพฤติกรรมและการกระทำผิด',
+      sub: 'บันทึกพฤติกรรม (หนีเรียน สูบบุหรี่ เสพยาบ้า ดื่มน้ำกระท่อม ฯลฯ) พร้อมอัปโหลดรูปหลักฐานไปยัง Cloudinary',
+      actions: isTeacher ? `
+        <button type="button" onclick="openBehaviorModal()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+          <span>บันทึกการกระทำผิด + แนบรูป</span>
+        </button>
+      ` : ''
+    },
+    probations: {
+      title: 'ระบบบันทึกทัณฑ์บนและข้อตกลงผู้ปกครอง',
+      sub: 'จัดการประวัติการทำทัณฑ์บน เงื่อนไขการบำเพ็ญประโยชน์ และการติดตามปรับปรุงพฤติกรรม',
+      actions: isTeacher ? `
+        <button type="button" onclick="openProbationModal()" class="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="file-plus" class="w-4 h-4"></i>
+          <span>สร้างบันทึกทัณฑ์บน</span>
+        </button>
+      ` : ''
+    }
+  };
+
+  const current = meta[page] || meta.dashboard;
+  titleEl.textContent = current.title;
+  subEl.textContent = current.sub;
+  actionsEl.innerHTML = current.actions;
+  lucide.createIcons();
+}
+
+// ================= RENDER VIEWS =================
+
+function renderAllViews() {
+  renderDashboardView();
+  renderStudentsView();
+  renderTeachersView();
+  renderLeavesView();
+  renderBehaviorsView();
+  renderProbationsView();
+  lucide.createIcons();
+}
+
+function renderDashboardView() {
+  const studentsList = Object.values(STATE.students);
+  const leavesList = Object.values(STATE.leaves);
+  const behaviorsList = Object.values(STATE.behaviors);
+  const probationsList = Object.values(STATE.probations);
+
+  const pendingLeaves = leavesList.filter(l => l.status === 'รออนุมัติ').length;
+
+  document.getElementById('stat-total-students').textContent = studentsList.length;
+  document.getElementById('stat-total-leaves').textContent = leavesList.length;
+  document.getElementById('stat-pending-leaves').textContent = `รออนุมัติ ${pendingLeaves} รายการ`;
+  document.getElementById('stat-total-behaviors').textContent = behaviorsList.length;
+  document.getElementById('stat-total-probations').textContent = probationsList.length;
+
+  // Nav badge for pending leaves
+  const navBadge = document.getElementById('nav-leave-badge');
+  if (pendingLeaves > 0) {
+    navBadge.textContent = pendingLeaves;
+    navBadge.classList.remove('hidden');
+  } else {
+    navBadge.classList.add('hidden');
+  }
+
+  // Student personal banner if logged in as student
+  const selfCard = document.getElementById('student-self-card');
+  if (STATE.currentUser?.role === 'student') {
+    const myStudent = Object.values(STATE.students).find(s => s.studentId === STATE.currentUser.id);
+    if (myStudent) {
+      selfCard.classList.remove('hidden');
+      selfCard.innerHTML = `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="text-xs uppercase tracking-wider text-amber-300 font-semibold">ข้อมูลประจำตัวนักเรียน</span>
+            <h3 class="text-xl font-bold mt-0.5">${escapeHtml(myStudent.name)} (รหัส ${escapeHtml(myStudent.studentId)})</h3>
+            <p class="text-sm text-blue-100 mt-1">ระดับชั้น ${escapeHtml(myStudent.grade)}/${escapeHtml(myStudent.room)} • ผู้ปกครอง: ${escapeHtml(myStudent.parentName)} (${escapeHtml(myStudent.parentPhone)})</p>
+          </div>
+          <div class="bg-white/15 backdrop-blur px-5 py-3 rounded-2xl border border-white/20 text-center">
+            <div class="text-xs text-blue-100">คะแนนความประพฤติคงเหลือ</div>
+            <div class="text-3xl font-extrabold text-amber-300">${myStudent.score ?? 100} <span class="text-sm font-normal text-white">/ 100</span></div>
+          </div>
+        </div>
+      `;
+    }
+  } else {
+    selfCard.classList.add('hidden');
+  }
+
+  // Behavior Breakdown Bars
+  const categories = [
+    { key: 'หนีเรียน', label: 'หนีเรียน / ออกนอกห้องเรียน', color: 'bg-amber-500' },
+    { key: 'สูบบุหรี่', label: 'สูบบุหรี่ / บุหรี่ไฟฟ้า', color: 'bg-orange-500' },
+    { key: 'ดื่มน้ำกระท่อม', label: 'ดื่มน้ำกระท่อม / ของมึนเมา', color: 'bg-emerald-600' },
+    { key: 'เสพยาบ้า', label: 'เสพยาบ้า / ยาเสพติดให้โทษ', color: 'bg-rose-600' },
+    { key: 'ทะเลาะวิวาท', label: 'ทะเลาะวิวาท', color: 'bg-purple-600' },
+    { key: 'ระเบียบการแต่งกาย', label: 'ผิดระเบียบการแต่งกาย', color: 'bg-blue-600' }
+  ];
+
+  const totalB = Math.max(behaviorsList.length, 1);
+  const barsContainer = document.getElementById('dashboard-behavior-bars');
+  barsContainer.innerHTML = categories.map(cat => {
+    const count = behaviorsList.filter(b => b.category === cat.key).length;
+    const pct = Math.round((count / totalB) * 100);
+    return `
+      <div>
+        <div class="flex justify-between text-xs font-semibold mb-1">
+          <span class="text-slate-700">${cat.label}</span>
+          <span class="text-slate-900">${count} ครั้ง (${pct}%)</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+          <div class="${cat.color} h-full rounded-full transition-all duration-300" style="width: ${Math.max(pct, count > 0 ? 8 : 0)}%"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Recent Leave Requests
+  const recentLeavesEl = document.getElementById('dashboard-recent-leaves');
+  const sortedLeaves = Object.entries(STATE.leaves).reverse().slice(0, 4);
+  if (sortedLeaves.length === 0) {
+    recentLeavesEl.innerHTML = `<p class="text-sm text-slate-400 py-6 text-center">ยังไม่มีรายการขอออกนอกโรงเรียน</p>`;
+  } else {
+    recentLeavesEl.innerHTML = sortedLeaves.map(([, l]) => `
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-3">
+        <div class="overflow-hidden">
+          <div class="font-semibold text-sm text-slate-900 truncate">${escapeHtml(l.studentName)} <span class="text-xs text-slate-500">(${escapeHtml(l.studentClass || '')})</span></div>
+          <div class="text-xs text-slate-500 truncate">${escapeHtml(l.reason)}</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(l.date)} • เวลา ${escapeHtml(l.timeOut)} น.</div>
+        </div>
+        <span class="badge ${getLeaveBadgeClass(l.status)}">${escapeHtml(l.status)}</span>
+      </div>
+    `).join('');
+  }
+
+  // Recent Behaviors with image preview
+  const recentBehaviorsEl = document.getElementById('dashboard-recent-behaviors');
+  const sortedBehaviors = Object.entries(STATE.behaviors).reverse().slice(0, 3);
+  if (sortedBehaviors.length === 0) {
+    recentBehaviorsEl.innerHTML = `<p class="text-sm text-slate-400 py-6 text-center col-span-3">ยังไม่มีรายการบันทึกพฤติกรรม</p>`;
+  } else {
+    recentBehaviorsEl.innerHTML = sortedBehaviors.map(([, b]) => `
+      <div class="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/50 flex flex-col justify-between">
+        <div>
+          ${b.imageUrl ? `
+            <div class="h-40 bg-slate-900 relative group cursor-pointer overflow-hidden" onclick="openImageLightbox('${escapeHtml(b.imageUrl)}', '${escapeHtml(b.studentName)} - ${escapeHtml(b.category)}')">
+              <img src="${escapeHtml(b.imageUrl)}" alt="หลักฐาน" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+              <span class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold">ดูรูปขยาย</span>
+            </div>
+          ` : `
+            <div class="h-40 bg-slate-100 flex flex-col items-center justify-center text-slate-400 text-xs">
+              <i data-lucide="image-off" class="w-7 h-7 mb-1"></i>
+              <span>ไม่มีรูปถ่ายแนบ</span>
+            </div>
+          `}
+          <div class="p-4">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="badge ${getBehaviorBadgeClass(b.category)}">${escapeHtml(b.category)}</span>
+              <span class="text-xs font-bold text-rose-600">-${b.points} คะแนน</span>
+            </div>
+            <h4 class="font-bold text-sm text-slate-900">${escapeHtml(b.studentName)} <span class="text-xs font-normal text-slate-500">(${escapeHtml(b.studentClass || '')})</span></h4>
+            <p class="text-xs text-slate-600 mt-1 line-clamp-2">${escapeHtml(b.detail)}</p>
+          </div>
+        </div>
+        <div class="px-4 py-2.5 bg-white border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+          <span>📍 ${escapeHtml(b.location)}</span>
+          <span>${escapeHtml(b.date)}</span>
+        </div>
+      </div>
+    `).join('');
+  }
+}
+
+// 2. RENDER STUDENTS TABLE
+function renderStudentsView() {
+  const search = (document.getElementById('student-search')?.value || '').toLowerCase().trim();
+  const gradeFilter = document.getElementById('student-grade-filter')?.value || '';
+  const isTeacher = STATE.currentUser?.role === 'teacher';
+
+  const entries = Object.entries(STATE.students).filter(([, s]) => {
+    const matchGrade = !gradeFilter || s.grade === gradeFilter;
+    const matchSearch =
+      !search ||
+      String(s.studentId).toLowerCase().includes(search) ||
+      String(s.name).toLowerCase().includes(search) ||
+      String(s.parentName || '').toLowerCase().includes(search);
+    return matchGrade && matchSearch;
+  });
+
+  const tbody = document.getElementById('students-table-body');
+  if (entries.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400">ไม่พบข้อมูลนักเรียนที่ค้นหา</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = entries.map(([key, s]) => {
+    const score = Number(s.score ?? 100);
+    const scoreColor = score >= 80 ? 'text-emerald-600' : score >= 60 ? 'text-amber-600' : 'text-rose-600';
+    const statusBadge =
+      s.status === 'ทัณฑ์บน'
+        ? 'badge-danger'
+        : s.status === 'เฝ้าระวัง'
+        ? 'badge-warning'
+        : 'badge-success';
+
+    return `
+      <tr>
+        <td class="font-mono font-bold text-blue-900">${escapeHtml(s.studentId)}</td>
+        <td class="font-semibold text-slate-900">${escapeHtml(s.name)}</td>
+        <td><span class="badge badge-neutral">${escapeHtml(s.grade)}/${escapeHtml(s.room)}</span></td>
+        <td>
+          <div class="text-sm text-slate-800">${escapeHtml(s.parentName || '-')}</div>
+          <div class="text-xs text-slate-500">${escapeHtml(s.parentPhone || '-')}</div>
+        </td>
+        <td>
+          <span class="font-bold text-base ${scoreColor}">${score}</span>
+          <span class="text-xs text-slate-400">/ 100</span>
+        </td>
+        <td><span class="badge ${statusBadge}">${escapeHtml(s.status || 'ปกติ')}</span></td>
+        <td class="text-right">
+          ${isTeacher ? `
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="openStudentModal('${key}')" class="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50" title="แก้ไข">
+                <i data-lucide="edit-3" class="w-4 h-4"></i>
+              </button>
+              <button type="button" onclick="deleteStudent('${key}')" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50" title="ลบ">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          ` : `<span class="text-xs text-slate-400">ดูข้อมูล</span>`}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+// 3. RENDER TEACHERS TABLE
+function renderTeachersView() {
+  const search = (document.getElementById('teacher-search')?.value || '').toLowerCase().trim();
+  const isTeacher = STATE.currentUser?.role === 'teacher';
+
+  const entries = Object.entries(STATE.teachers).filter(([, t]) => {
+    return (
+      !search ||
+      String(t.name).toLowerCase().includes(search) ||
+      String(t.position || '').toLowerCase().includes(search) ||
+      String(t.department || '').toLowerCase().includes(search)
+    );
+  });
+
+  const tbody = document.getElementById('teachers-table-body');
+  if (entries.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-slate-400">ไม่พบข้อมูลครูที่ค้นหา</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = entries.map(([key, t]) => {
+    // Mask citizen ID for student role for privacy, show full for teachers
+    const cid = String(t.citizenId || '');
+    const displayCid = isTeacher ? cid : cid.replace(/^(\d{3})\d+(\d{3})$/, '$1-xxxx-xxx-$2');
+
+    return `
+      <tr>
+        <td class="font-semibold text-slate-900">${escapeHtml(t.name)}</td>
+        <td><span class="font-mono text-xs px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800">${escapeHtml(displayCid)}</span></td>
+        <td><span class="badge badge-info">${escapeHtml(t.position || '-')}</span></td>
+        <td class="text-slate-600 text-sm">${escapeHtml(t.department || '-')}</td>
+        <td class="text-slate-600 text-sm">${escapeHtml(t.phone || '-')}</td>
+        <td class="text-right">
+          ${isTeacher ? `
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="openTeacherModal('${key}')" class="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50" title="แก้ไข">
+                <i data-lucide="edit-3" class="w-4 h-4"></i>
+              </button>
+              <button type="button" onclick="deleteTeacher('${key}')" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50" title="ลบ">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          ` : `<span class="text-xs text-slate-400">-</span>`}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+// 4. RENDER LEAVE PERMISSIONS
+function renderLeavesView() {
+  const search = (document.getElementById('leave-search')?.value || '').toLowerCase().trim();
+  const statusFilter = document.getElementById('leave-status-filter')?.value || '';
+  const isTeacher = STATE.currentUser?.role === 'teacher';
+
+  const entries = Object.entries(STATE.leaves)
+    .reverse()
+    .filter(([, l]) => {
+      const matchStatus = !statusFilter || l.status === statusFilter;
+      const matchSearch =
+        !search ||
+        String(l.studentName).toLowerCase().includes(search) ||
+        String(l.studentId).toLowerCase().includes(search) ||
+        String(l.reason).toLowerCase().includes(search);
+      return matchStatus && matchSearch;
+    });
+
+  const tbody = document.getElementById('leaves-table-body');
+  if (entries.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-slate-400">ไม่พบรายการขออนุญาตออกนอกบริเวณโรงเรียน</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = entries.map(([key, l]) => `
+    <tr>
+      <td>
+        <div class="font-semibold text-slate-900">${escapeHtml(l.date)}</div>
+        <div class="text-xs text-slate-500">เวลา ${escapeHtml(l.timeOut)}${l.timeIn ? ` - ${escapeHtml(l.timeIn)}` : ''} น.</div>
+      </td>
+      <td>
+        <div class="font-semibold text-slate-900">${escapeHtml(l.studentName)}</div>
+        <div class="text-xs text-slate-500">รหัส ${escapeHtml(l.studentId)} • ชั้น ${escapeHtml(l.studentClass || '-')}</div>
+      </td>
+      <td class="max-w-xs">
+        <p class="text-sm text-slate-800">${escapeHtml(l.reason)}</p>
+      </td>
+      <td>
+        <div class="text-sm text-slate-800">${escapeHtml(l.parentName)}</div>
+        <div class="text-xs text-slate-500">${escapeHtml(l.parentPhone)}</div>
+      </td>
+      <td>
+        <span class="badge ${getLeaveBadgeClass(l.status)}">${escapeHtml(l.status)}</span>
+        ${l.approvedBy && l.approvedBy !== '-' ? `<div class="text-[11px] text-slate-400 mt-0.5">โดย ${escapeHtml(l.approvedBy)}</div>` : ''}
+      </td>
+      <td class="text-right">
+        ${isTeacher ? `
+          <div class="inline-flex items-center gap-1">
+            <button type="button" onclick="updateLeaveStatus('${key}', 'อนุมัติแล้ว')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold" title="อนุมัติ">
+              อนุมัติ
+            </button>
+            <button type="button" onclick="updateLeaveStatus('${key}', 'ไม่อนุมัติ')" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold" title="ไม่อนุมัติ">
+              ไม่อนุมัติ
+            </button>
+            <button type="button" onclick="deleteLeave('${key}')" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50" title="ลบ">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        ` : `<span class="text-xs text-slate-400">รอครูตรวจสอบ</span>`}
+      </td>
+    </tr>
+  `).join('');
+}
+
+// 5. RENDER BEHAVIORS GRID
+function renderBehaviorsView() {
+  const search = (document.getElementById('behavior-search')?.value || '').toLowerCase().trim();
+  const typeFilter = document.getElementById('behavior-type-filter')?.value || '';
+  const isTeacher = STATE.currentUser?.role === 'teacher';
+
+  const entries = Object.entries(STATE.behaviors)
+    .reverse()
+    .filter(([, b]) => {
+      const matchType = !typeFilter || b.category === typeFilter;
+      const matchSearch =
+        !search ||
+        String(b.studentName).toLowerCase().includes(search) ||
+        String(b.studentId).toLowerCase().includes(search) ||
+        String(b.location).toLowerCase().includes(search) ||
+        String(b.detail).toLowerCase().includes(search);
+      return matchType && matchSearch;
+    });
+
+  const grid = document.getElementById('behaviors-grid');
+  if (entries.length === 0) {
+    grid.innerHTML = `<div class="col-span-2 bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-400">ไม่พบรายการบันทึกพฤติกรรม</div>`;
+    return;
+  }
+
+  grid.innerHTML = entries.map(([key, b]) => `
+    <div class="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden flex flex-col justify-between">
+      <div>
+        <div class="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="badge ${getBehaviorBadgeClass(b.category)}">${escapeHtml(b.category)}</span>
+            <span class="text-xs font-bold text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-full">หัก ${b.points} คะแนน</span>
+          </div>
+          <span class="text-xs text-slate-400">${escapeHtml(b.date)}</span>
+        </div>
+
+        <div class="p-4 grid grid-cols-1 sm:grid-cols-12 gap-4">
+          <div class="${b.imageUrl ? 'sm:col-span-7' : 'sm:col-span-12'} space-y-2">
+            <div>
+              <h4 class="font-bold text-slate-900 text-base">${escapeHtml(b.studentName)}</h4>
+              <p class="text-xs text-slate-500">รหัสนักเรียน ${escapeHtml(b.studentId)} • ชั้น ${escapeHtml(b.studentClass || '-')}</p>
+            </div>
+            <p class="text-sm text-slate-700 leading-relaxed">${escapeHtml(b.detail)}</p>
+            <div class="text-xs text-slate-500 pt-1 space-y-0.5">
+              <div>📍 <strong>สถานที่:</strong> ${escapeHtml(b.location)}</div>
+              <div>✍️ <strong>ผู้บันทึก:</strong> ${escapeHtml(b.recordedBy || 'ครูเวรฝ่ายปกครอง')}</div>
+            </div>
+          </div>
+
+          ${b.imageUrl ? `
+            <div class="sm:col-span-5">
+              <div class="h-36 sm:h-full min-h-[9rem] rounded-xl overflow-hidden bg-slate-900 relative group cursor-pointer border border-slate-200"
+                onclick="openImageLightbox('${escapeHtml(b.imageUrl)}', '${escapeHtml(b.studentName)} - ${escapeHtml(b.category)}')">
+                <img src="${escapeHtml(b.imageUrl)}" alt="หลักฐานการกระทำผิด" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent flex items-end p-2.5">
+                  <span class="text-[11px] text-white font-semibold flex items-center gap-1">
+                    <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i> คลิกดูรูปหลักฐาน
+                  </span>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      ${isTeacher ? `
+        <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+          <button type="button" onclick="prefillProbationFromBehavior('${escapeHtml(b.studentId)}', '${escapeHtml(b.category)}: ${escapeHtml(b.detail)}')"
+            class="text-xs font-semibold text-purple-700 hover:underline flex items-center gap-1">
+            <i data-lucide="file-warning" class="w-3.5 h-3.5"></i>
+            <span>ส่งต่อทำทัณฑ์บน</span>
+          </button>
+          <button type="button" onclick="deleteBehavior('${key}')" class="text-xs font-semibold text-rose-600 hover:underline flex items-center gap-1">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span>ลบรายการ</span>
+          </button>
+        </div>
+      ` : ''}
+    </div>
+  `).join('');
+}
+
+// 6. RENDER PROBATIONS TABLE
+function renderProbationsView() {
+  const search = (document.getElementById('probation-search')?.value || '').toLowerCase().trim();
+  const levelFilter = document.getElementById('probation-level-filter')?.value || '';
+  const isTeacher = STATE.currentUser?.role === 'teacher';
+
+  const entries = Object.entries(STATE.probations)
+    .reverse()
+    .filter(([, p]) => {
+      const matchLevel = !levelFilter || p.level === levelFilter;
+      const matchSearch =
+        !search ||
+        String(p.studentName).toLowerCase().includes(search) ||
+        String(p.studentId).toLowerCase().includes(search) ||
+        String(p.reason).toLowerCase().includes(search);
+      return matchLevel && matchSearch;
+    });
+
+  const tbody = document.getElementById('probations-table-body');
+  if (entries.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-slate-400">ไม่พบข้อมูลบันทึกทัณฑ์บน</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = entries.map(([key, p]) => {
+    const levelClass =
+      p.level === 'ทัณฑ์บนครั้งที่ 3'
+        ? 'badge-danger'
+        : p.level === 'ทัณฑ์บนครั้งที่ 2'
+        ? 'badge-warning'
+        : 'badge-info';
+
+    const statusClass =
+      p.status === 'ผ่านการปรับปรุงตัว'
+        ? 'badge-success'
+        : p.status === 'กระทำผิดซ้ำ'
+        ? 'badge-danger'
+        : 'badge-warning';
+
+    return `
+      <tr>
+        <td class="font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(p.date)}</td>
+        <td>
+          <div class="font-semibold text-slate-900">${escapeHtml(p.studentName)}</div>
+          <div class="text-xs text-slate-500">รหัส ${escapeHtml(p.studentId)} • ชั้น ${escapeHtml(p.studentClass || '-')}</div>
+        </td>
+        <td><span class="badge ${levelClass}">${escapeHtml(p.level)}</span></td>
+        <td class="max-w-xs"><p class="text-sm text-slate-800">${escapeHtml(p.reason)}</p></td>
+        <td class="text-sm text-slate-700">${escapeHtml(p.parentName)}</td>
+        <td class="max-w-xs"><p class="text-xs text-slate-600">${escapeHtml(p.condition)}</p></td>
+        <td><span class="badge ${statusClass}">${escapeHtml(p.status)}</span></td>
+        <td class="text-right">
+          ${isTeacher ? `
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="toggleProbationStatus('${key}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold" title="สลับสถานะติดตาม">
+                อัปเดตผล
+              </button>
+              <button type="button" onclick="deleteProbation('${key}')" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50" title="ลบ">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          ` : `<span class="text-xs text-slate-400">-</span>`}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+// ================= MODAL CONTROLLERS & CRUD ACTIONS =================
+
+function openModal(id) {
+  const dialog = document.getElementById(id);
+  if (dialog && typeof dialog.showModal === 'function') {
+    dialog.showModal();
+  }
+}
+
+function closeModal(id) {
+  const dialog = document.getElementById(id);
+  if (dialog && dialog.open) {
+    dialog.close();
+  }
+}
+
+function populateStudentSelect(selectId, preselectId = '') {
+  const select = document.getElementById(selectId);
+  const students = Object.values(STATE.students);
+  if (STATE.currentUser?.role === 'student') {
+    const me = students.find(s => s.studentId === STATE.currentUser.id);
+    if (me) {
+      select.innerHTML = `<option value="${escapeHtml(me.studentId)}">${escapeHtml(me.studentId)} - ${escapeHtml(me.name)} (${escapeHtml(me.grade)}/${escapeHtml(me.room)})</option>`;
+      return;
+    }
+  }
+  select.innerHTML = students.map(s => `
+    <option value="${escapeHtml(s.studentId)}" ${s.studentId === preselectId ? 'selected' : ''}>
+      ${escapeHtml(s.studentId)} - ${escapeHtml(s.name)} (${escapeHtml(s.grade)}/${escapeHtml(s.room)})
+    </option>
+  `).join('');
+}
+
+// --- Student CRUD ---
+function openStudentModal(key = '') {
+  document.getElementById('form-student').reset();
+  document.getElementById('student-key').value = key;
+  if (key && STATE.students[key]) {
+    const s = STATE.students[key];
+    document.getElementById('modal-student-title').textContent = 'แก้ไขข้อมูลนักเรียน';
+    document.getElementById('student-id').value = s.studentId;
+    document.getElementById('student-name').value = s.name;
+    document.getElementById('student-grade').value = s.grade;
+    document.getElementById('student-room').value = s.room;
+    document.getElementById('student-parent').value = s.parentName || '';
+    document.getElementById('student-phone').value = s.parentPhone || '';
+    document.getElementById('student-score').value = s.score ?? 100;
+    document.getElementById('student-status').value = s.status || 'ปกติ';
+  } else {
+    document.getElementById('modal-student-title').textContent = 'เพิ่มข้อมูลนักเรียนใหม่';
+  }
+  openModal('modal-student');
+}
+
+async function handleStudentSubmit(e) {
+  e.preventDefault();
+  const key = document.getElementById('student-key').value || `s_${Date.now()}`;
+  const studentData = {
+    studentId: document.getElementById('student-id').value.trim(),
+    name: document.getElementById('student-name').value.trim(),
+    grade: document.getElementById('student-grade').value,
+    room: document.getElementById('student-room').value.trim(),
+    parentName: document.getElementById('student-parent').value.trim(),
+    parentPhone: document.getElementById('student-phone').value.trim(),
+    score: Number(document.getElementById('student-score').value || 100),
+    status: document.getElementById('student-status').value
+  };
+
+  STATE.students[key] = studentData;
+  await fbSet(`students/${key}`, studentData);
+  closeModal('modal-student');
+  renderAllViews();
+  showToast('บันทึกข้อมูลนักเรียนเรียบร้อยแล้ว', 'success');
+}
+
+async function deleteStudent(key) {
+  if (!confirm('ยืนยันการลบข้อมูลนักเรียนรายนี้?')) return;
+  delete STATE.students[key];
+  await fbDelete(`students/${key}`);
+  renderAllViews();
+  showToast('ลบข้อมูลนักเรียนแล้ว', 'info');
+}
+
+// --- Teacher CRUD ---
+function openTeacherModal(key = '') {
+  document.getElementById('form-teacher').reset();
+  document.getElementById('teacher-key').value = key;
+  if (key && STATE.teachers[key]) {
+    const t = STATE.teachers[key];
+    document.getElementById('modal-teacher-title').textContent = 'แก้ไขข้อมูลครู';
+    document.getElementById('teacher-citizen-id').value = t.citizenId;
+    document.getElementById('teacher-name').value = t.name;
+    document.getElementById('teacher-position').value = t.position || '';
+    document.getElementById('teacher-department').value = t.department || '';
+    document.getElementById('teacher-phone').value = t.phone || '';
+  } else {
+    document.getElementById('modal-teacher-title').textContent = 'เพิ่มข้อมูลครู / บุคลากร';
+  }
+  openModal('modal-teacher');
+}
+
+async function handleTeacherSubmit(e) {
+  e.preventDefault();
+  const cid = document.getElementById('teacher-citizen-id').value.trim();
+  if (!/^\d{13}$/.test(cid)) {
+    showToast('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก', 'warning');
+    return;
+  }
+  const key = document.getElementById('teacher-key').value || `t_${Date.now()}`;
+  const teacherData = {
+    citizenId: cid,
+    name: document.getElementById('teacher-name').value.trim(),
+    position: document.getElementById('teacher-position').value.trim(),
+    department: document.getElementById('teacher-department').value.trim(),
+    phone: document.getElementById('teacher-phone').value.trim(),
+    createdAt: new Date().toISOString()
+  };
+
+  STATE.teachers[key] = teacherData;
+  await fbSet(`teachers/${key}`, teacherData);
+  closeModal('modal-teacher');
+  renderAllViews();
+  showToast('บันทึกข้อมูลครูเรียบร้อยแล้ว', 'success');
+}
+
+async function deleteTeacher(key) {
+  if (!confirm('ยืนยันการลบข้อมูลครูท่านนี้?')) return;
+  delete STATE.teachers[key];
+  await fbDelete(`teachers/${key}`);
+  renderAllViews();
+  showToast('ลบข้อมูลครูเรียบร้อยแล้ว', 'info');
+}
+
+// --- Leave Permission CRUD ---
+function openLeaveModal() {
+  document.getElementById('form-leave').reset();
+  populateStudentSelect('leave-student-select');
+  document.getElementById('leave-date').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('leave-time-out').value = '10:30';
+
+  // Auto-fill parent info from selected student
+  const syncStudentParent = () => {
+    const sid = document.getElementById('leave-student-select').value;
+    const st = Object.values(STATE.students).find(s => s.studentId === sid);
+    if (st) {
+      document.getElementById('leave-parent-name').value = st.parentName || '';
+      document.getElementById('leave-parent-phone').value = st.parentPhone || '';
+    }
+  };
+  document.getElementById('leave-student-select').onchange = syncStudentParent;
+  syncStudentParent();
+  openModal('modal-leave');
+}
+
+async function handleLeaveSubmit(e) {
+  e.preventDefault();
+  const sid = document.getElementById('leave-student-select').value;
+  const st = Object.values(STATE.students).find(s => s.studentId === sid);
+  const key = `l_${Date.now()}`;
+
+  const leaveData = {
+    studentId: sid,
+    studentName: st ? st.name : sid,
+    studentClass: st ? `${st.grade}/${st.room}` : '-',
+    date: document.getElementById('leave-date').value,
+    timeOut: document.getElementById('leave-time-out').value,
+    timeIn: document.getElementById('leave-time-in').value,
+    reason: document.getElementById('leave-reason').value.trim(),
+    parentName: document.getElementById('leave-parent-name').value.trim(),
+    parentPhone: document.getElementById('leave-parent-phone').value.trim(),
+    status: STATE.currentUser?.role === 'teacher' ? 'อนุมัติแล้ว' : 'รออนุมัติ',
+    approvedBy: STATE.currentUser?.role === 'teacher' ? STATE.currentUser.name : '-',
+    createdAt: new Date().toISOString()
+  };
+
+  STATE.leaves[key] = leaveData;
+  await fbSet(`leaves/${key}`, leaveData);
+  closeModal('modal-leave');
+  renderAllViews();
+  showToast('บันทึกคำขออนุญาตออกนอกบริเวณโรงเรียนเรียบร้อยแล้ว', 'success');
+}
+
+async function updateLeaveStatus(key, status) {
+  if (!STATE.leaves[key]) return;
+  STATE.leaves[key].status = status;
+  STATE.leaves[key].approvedBy = STATE.currentUser?.name || 'ครูเวร';
+  await fbSet(`leaves/${key}`, STATE.leaves[key]);
+  renderAllViews();
+  showToast(`ปรับสถานะคำขอเป็น "${status}" แล้ว`, 'success');
+}
+
+async function deleteLeave(key) {
+  if (!confirm('ยืนยันการลบรายการขออนุญาตนี้?')) return;
+  delete STATE.leaves[key];
+  await fbDelete(`leaves/${key}`);
+  renderAllViews();
+  showToast('ลบรายการขออนุญาตแล้ว', 'info');
+}
+
+// --- Behavior Log & Cloudinary Upload ---
+let selectedBehaviorFile = null;
+
+function openBehaviorModal() {
+  document.getElementById('form-behavior').reset();
+  selectedBehaviorFile = null;
+  document.getElementById('behavior-image-preview-wrap').classList.add('hidden');
+  document.getElementById('behavior-upload-placeholder').classList.remove('hidden');
+  populateStudentSelect('behavior-student-select');
+  document.getElementById('behavior-date').value = new Date().toISOString().slice(0, 10);
+  openModal('modal-behavior');
+}
+
+function selectBehaviorPreset(category, points) {
+  document.getElementById('behavior-category').value = category;
+  document.getElementById('behavior-points').value = points;
+}
+
+function previewBehaviorImage(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  selectedBehaviorFile = file;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('behavior-image-preview').src = e.target.result;
+    document.getElementById('behavior-image-preview-wrap').classList.remove('hidden');
+    document.getElementById('behavior-upload-placeholder').classList.add('hidden');
+  };
+  reader.readAsDataURL(file);
+}
+
+async function handleBehaviorSubmit(e) {
+  e.preventDefault();
+  const submitBtn = document.getElementById('behavior-submit-btn');
+  const statusEl = document.getElementById('behavior-upload-status');
+  submitBtn.disabled = true;
+
+  let uploadedImageUrl = '';
+  try {
+    if (selectedBehaviorFile) {
+      statusEl.classList.remove('hidden');
+      uploadedImageUrl = await uploadToCloudinary(selectedBehaviorFile);
+    }
+  } catch (err) {
+    console.error(err);
+    showToast('อัปโหลดรูปไป Cloudinary ไม่สำเร็จ ระบบจะบันทึกข้อมูลโดยใช้ภาพตัวอย่างในเครื่องแทน', 'warning');
+    uploadedImageUrl = document.getElementById('behavior-image-preview').src || '';
+  } finally {
+    statusEl.classList.add('hidden');
+    submitBtn.disabled = false;
+  }
+
+  const sid = document.getElementById('behavior-student-select').value;
+  const studentEntry = Object.entries(STATE.students).find(([, s]) => s.studentId === sid);
+  const st = studentEntry ? studentEntry[1] : null;
+  const points = Number(document.getElementById('behavior-points').value || 0);
+  const key = `b_${Date.now()}`;
+
+  const behaviorData = {
+    studentId: sid,
+    studentName: st ? st.name : sid,
+    studentClass: st ? `${st.grade}/${st.room}` : '-',
+    category: document.getElementById('behavior-category').value,
+    points,
+    date: document.getElementById('behavior-date').value,
+    location: document.getElementById('behavior-location').value.trim(),
+    detail: document.getElementById('behavior-detail').value.trim(),
+    imageUrl: uploadedImageUrl,
+    recordedBy: STATE.currentUser?.name || 'ครูฝ่ายปกครอง',
+    createdAt: new Date().toISOString()
+  };
+
+  STATE.behaviors[key] = behaviorData;
+  await fbSet(`behaviors/${key}`, behaviorData);
+
+  // Automatically deduct student behavior points
+  if (studentEntry) {
+    const [stKey, stObj] = studentEntry;
+    const newScore = Math.max(0, Number(stObj.score ?? 100) - points);
+    stObj.score = newScore;
+    if (newScore <= 60 && stObj.status === 'ปกติ') {
+      stObj.status = 'เฝ้าระวัง';
+    }
+    STATE.students[stKey] = stObj;
+    await fbSet(`students/${stKey}`, stObj);
+  }
+
+  closeModal('modal-behavior');
+  renderAllViews();
+  showToast('บันทึกพฤติกรรมและอัปเดตคะแนนความประพฤติเรียบร้อยแล้ว', 'success');
+}
+
+async function deleteBehavior(key) {
+  if (!confirm('ยืนยันการลบรายการบันทึกพฤติกรรมนี้?')) return;
+  delete STATE.behaviors[key];
+  await fbDelete(`behaviors/${key}`);
+  renderAllViews();
+  showToast('ลบรายการบันทึกพฤติกรรมแล้ว', 'info');
+}
+
+// --- Probation CRUD ---
+function openProbationModal(preselectStudentId = '', prefillReason = '') {
+  document.getElementById('form-probation').reset();
+  populateStudentSelect('probation-student-select', preselectStudentId);
+  document.getElementById('probation-date').value = new Date().toISOString().slice(0, 10);
+  if (prefillReason) {
+    document.getElementById('probation-reason').value = prefillReason;
+  }
+
+  const syncParent = () => {
+    const sid = document.getElementById('probation-student-select').value;
+    const st = Object.values(STATE.students).find(s => s.studentId === sid);
+    if (st) {
+      document.getElementById('probation-parent').value = st.parentName || '';
+    }
+  };
+  document.getElementById('probation-student-select').onchange = syncParent;
+  syncParent();
+  openModal('modal-probation');
+}
+
+function prefillProbationFromBehavior(studentId, reason) {
+  navigateTo('probations');
+  openProbationModal(studentId, reason);
+}
+
+async function handleProbationSubmit(e) {
+  e.preventDefault();
+  const sid = document.getElementById('probation-student-select').value;
+  const studentEntry = Object.entries(STATE.students).find(([, s]) => s.studentId === sid);
+  const st = studentEntry ? studentEntry[1] : null;
+  const key = `p_${Date.now()}`;
+
+  const probationData = {
+    studentId: sid,
+    studentName: st ? st.name : sid,
+    studentClass: st ? `${st.grade}/${st.room}` : '-',
+    level: document.getElementById('probation-level').value,
+    date: document.getElementById('probation-date').value,
+    reason: document.getElementById('probation-reason').value.trim(),
+    parentName: document.getElementById('probation-parent').value.trim(),
+    condition: document.getElementById('probation-condition').value.trim(),
+    status: document.getElementById('probation-status').value,
+    recordedBy: STATE.currentUser?.name || 'หัวหน้างานกิจการนักเรียน',
+    createdAt: new Date().toISOString()
+  };
+
+  STATE.probations[key] = probationData;
+  await fbSet(`probations/${key}`, probationData);
+
+  // Mark student status as ทัณฑ์บน
+  if (studentEntry) {
+    const [stKey, stObj] = studentEntry;
+    stObj.status = 'ทัณฑ์บน';
+    STATE.students[stKey] = stObj;
+    await fbSet(`students/${stKey}`, stObj);
+  }
+
+  closeModal('modal-probation');
+  renderAllViews();
+  showToast('บันทึกข้อมูลทัณฑ์บนเรียบร้อยแล้ว', 'success');
+}
+
+async function toggleProbationStatus(key) {
+  const p = STATE.probations[key];
+  if (!p) return;
+  const order = ['อยู่ระหว่างติดตามผล', 'ผ่านการปรับปรุงตัว', 'กระทำผิดซ้ำ'];
+  const nextIndex = (order.indexOf(p.status) + 1) % order.length;
+  p.status = order[nextIndex];
+  await fbSet(`probations/${key}`, p);
+  renderAllViews();
+  showToast(`อัปเดตสถานะทัณฑ์บนเป็น "${p.status}"`, 'success');
+}
+
+async function deleteProbation(key) {
+  if (!confirm('ยืนยันการลบข้อมูลทัณฑ์บนนี้?')) return;
+  delete STATE.probations[key];
+  await fbDelete(`probations/${key}`);
+  renderAllViews();
+  showToast('ลบรายการทัณฑ์บนแล้ว', 'info');
+}
+
+// ================= IMAGE LIGHTBOX & UI UTILITIES =================
+
+function openImageLightbox(url, caption) {
+  document.getElementById('lightbox-img').src = url;
+  document.getElementById('lightbox-caption').textContent = caption || 'หลักฐานการกระทำผิด';
+  openModal('modal-image-viewer');
+}
+
+function getLeaveBadgeClass(status) {
+  if (status === 'อนุมัติแล้ว') return 'badge-success';
+  if (status === 'ไม่อนุมัติ') return 'badge-danger';
+  return 'badge-warning';
+}
+
+function getBehaviorBadgeClass(category) {
+  switch (category) {
+    case 'เสพยาบ้า':
+      return 'badge-danger';
+    case 'ดื่มน้ำกระท่อม':
+    case 'สูบบุหรี่':
+      return 'badge-warning';
+    case 'หนีเรียน':
+      return 'badge-info';
+    default:
+      return 'badge-neutral';
+  }
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  const colorMap = {
+    success: 'bg-emerald-600 text-white',
+    warning: 'bg-amber-500 text-white',
+    danger: 'bg-rose-600 text-white',
+    info: 'bg-slate-900 text-white'
+  };
+  toast.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg text-sm font-medium flex items-center justify-between gap-3 animate-fade ${colorMap[type] || colorMap.info}`;
+  toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, 3500);
+}
+
+// ================= INITIALIZATION =================
+
+window.addEventListener('DOMContentLoaded', async () => {
+  lucide.createIcons();
+
+  // Bind forms
+  document.getElementById('login-form').addEventListener('submit', handleLoginSubmit);
+  document.getElementById('form-student').addEventListener('submit', handleStudentSubmit);
+  document.getElementById('form-teacher').addEventListener('submit', handleTeacherSubmit);
+  document.getElementById('form-leave').addEventListener('submit', handleLeaveSubmit);
+  document.getElementById('form-behavior').addEventListener('submit', handleBehaviorSubmit);
+  document.getElementById('form-probation').addEventListener('submit', handleProbationSubmit);
+
+  // Close modal when clicking backdrop
+  document.querySelectorAll('dialog.app-modal').forEach(dialog => {
+    dialog.addEventListener('click', e => {
+      const rect = dialog.getBoundingClientRect();
+      const clickedInDialog =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!clickedInDialog) {
+        dialog.close();
+      }
+    });
+  });
+
+  // Restore session if present
+  const savedSession = localStorage.getItem('pr_kidjakan_session');
+  await loadAllData();
+  if (savedSession) {
+    try {
+      STATE.currentUser = JSON.parse(savedSession);
+      enterAppShell();
+    } catch {
+      localStorage.removeItem('pr_kidjakan_session');
+    }
+  }
+});
