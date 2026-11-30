@@ -2187,7 +2187,7 @@ function showToast(message, type = 'info') {
 
 // ================= INITIALIZATION =================
 
-window.addEventListener('DOMContentLoaded', async () => {
+async function initApp() {
   lucide.createIcons();
 
   // Bind forms
@@ -2225,4 +2225,10 @@ window.addEventListener('DOMContentLoaded', async () => {
       localStorage.removeItem('pr_kidjakan_session');
     }
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}

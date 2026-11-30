@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Prevent Browser Caching on GitHub Pages -->
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>ระบบสารสนเทศงานกิจการนักเรียน | โรงเรียนพนมดงรักวิทยา</title>
   <!-- Google Fonts: Prompt & Sarabun -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,7 +16,10 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="styles.css" />
+  <script>
+    // Auto Cache-Busting Loader for styles.css
+    document.write('<link rel="stylesheet" href="styles.css?v=' + Date.now() + '" />');
+  </script>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -1052,6 +1059,11 @@
     </div>
   </dialog>
 
-  <script src="app.js"></script>
+  <script>
+    // Auto Cache-Busting Loader for app.js (Always fetches latest version without Ctrl+F5)
+    const appScript = document.createElement('script');
+    appScript.src = 'app.js?v=' + Date.now();
+    document.body.appendChild(appScript);
+  </script>
 </body>
 </html>
