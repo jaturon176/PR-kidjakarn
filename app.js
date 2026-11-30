@@ -187,16 +187,40 @@ const STATE = {
   probations: {}
 };
 
-// ================= FIREBASE REST HELPERS =================
+// ================= FIREBASE REALTIME (SSE + REST) HELPERS =================
+
+let realtimeEventSource = null;
+let realtimePollTimer = null;
+let lastDataHash = '';
+
+function computeStateSignature(dataObj) {
+  try {
+    return JSON.stringify({
+      t: dataObj.teachers || {},
+      s: dataObj.students || {},
+      l: dataObj.leaves || {},
+      b: dataObj.behaviors || {},
+      p: dataObj.probations || {}
+    });
+  } catch {
+    return '';
+  }
+}
 
 async function fbGet(path = '') {
   try {
-    const res = await fetch(`${CONFIG.FIREBASE_DB_URL}/${path}.json`);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${CONFIG.FIREBASE_DB_URL}/${path}.json?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
     if (!res.ok) throw new Error(`Firebase HTTP ${res.status}`);
     return await res.json();
   } catch (err) {
     console.warn('Firebase GET fallback to local cache:', err);
-    return undefined; // Return undefined on network error so we distinguish from empty null DB
+    return undefined;
   }
 }
 
@@ -209,6 +233,7 @@ async function fbSet(path, data) {
     });
     if (!res.ok) throw new Error(`Firebase PUT HTTP ${res.status}`);
     saveLocalCache();
+    broadcastLocalChange();
     return await res.json();
   } catch (err) {
     console.warn('Firebase PUT fallback:', err);
@@ -226,6 +251,7 @@ async function fbPatch(path, data) {
     });
     if (!res.ok) throw new Error(`Firebase PATCH HTTP ${res.status}`);
     saveLocalCache();
+    broadcastLocalChange();
     return await res.json();
   } catch (err) {
     console.warn('Firebase PATCH fallback:', err);
@@ -241,6 +267,7 @@ async function fbDelete(path) {
     });
     if (!res.ok) throw new Error(`Firebase DELETE HTTP ${res.status}`);
     saveLocalCache();
+    broadcastLocalChange();
     return true;
   } catch (err) {
     console.warn('Firebase DELETE fallback:', err);
@@ -250,13 +277,15 @@ async function fbDelete(path) {
 }
 
 function saveLocalCache() {
-  localStorage.setItem('pr_kidjakan_cache', JSON.stringify({
+  const payload = {
     teachers: STATE.teachers,
     students: STATE.students,
     leaves: STATE.leaves,
     behaviors: STATE.behaviors,
     probations: STATE.probations
-  }));
+  };
+  lastDataHash = computeStateSignature(payload);
+  localStorage.setItem('pr_kidjakan_cache', JSON.stringify(payload));
 }
 
 function getLocalCache() {
@@ -268,41 +297,172 @@ function getLocalCache() {
   }
 }
 
+// Instant Cross-Tab Sync on the same browser + Firebase Realtime Stream across all devices
+function broadcastLocalChange() {
+  try {
+    localStorage.setItem('pr_kidjakan_sync_ping', String(Date.now()));
+  } catch {
+    // ignore
+  }
+}
+
+function applyRemoteRootSnapshot(data) {
+  if (!data || typeof data !== 'object') return;
+  const nextObj = {
+    teachers: data.teachers || {},
+    students: data.students || {},
+    leaves: data.leaves || {},
+    behaviors: data.behaviors || {},
+    probations: data.probations || {}
+  };
+  const nextHash = computeStateSignature(nextObj);
+  if (nextHash === lastDataHash) return; // No change, avoid unnecessary DOM re-render
+
+  STATE.teachers = nextObj.teachers;
+  STATE.students = nextObj.students;
+  STATE.leaves = nextObj.leaves;
+  STATE.behaviors = nextObj.behaviors;
+  STATE.probations = nextObj.probations;
+  saveLocalCache();
+  renderAllViews();
+}
+
+function applyRealtimePathEvent(path, data, isPatch = false) {
+  if (!path || path === '/') {
+    if (data && typeof data === 'object') {
+      if (isPatch) {
+        if (data.teachers) STATE.teachers = { ...STATE.teachers, ...data.teachers };
+        if (data.students) STATE.students = { ...STATE.students, ...data.students };
+        if (data.leaves) STATE.leaves = { ...STATE.leaves, ...data.leaves };
+        if (data.behaviors) STATE.behaviors = { ...STATE.behaviors, ...data.behaviors };
+        if (data.probations) STATE.probations = { ...STATE.probations, ...data.probations };
+        saveLocalCache();
+        renderAllViews();
+      } else {
+        applyRemoteRootSnapshot(data);
+      }
+    }
+    return;
+  }
+
+  const segments = path.replace(/^\/+|\/+$/g, '').split('/');
+  const collection = segments[0]; // 'teachers' | 'students' | 'leaves' | 'behaviors' | 'probations'
+  const itemKey = segments[1];
+
+  if (!['teachers', 'students', 'leaves', 'behaviors', 'probations'].includes(collection)) {
+    return;
+  }
+
+  if (!itemKey) {
+    // Whole collection updated or patched
+    if (data === null) {
+      STATE[collection] = {};
+    } else if (isPatch && typeof data === 'object') {
+      Object.entries(data).forEach(([k, v]) => {
+        if (v === null) delete STATE[collection][k];
+        else STATE[collection][k] = v;
+      });
+    } else if (typeof data === 'object') {
+      STATE[collection] = data;
+    }
+  } else {
+    // Single item added, edited, or deleted (data === null means deleted!)
+    if (data === null) {
+      delete STATE[collection][itemKey];
+    } else if (isPatch && typeof data === 'object') {
+      STATE[collection][itemKey] = { ...(STATE[collection][itemKey] || {}), ...data };
+    } else {
+      STATE[collection][itemKey] = data;
+    }
+  }
+
+  saveLocalCache();
+  renderAllViews();
+}
+
+function startRealtimeSync() {
+  // 1. Firebase Server-Sent Events (SSE) for instant push notifications whenever ANY user adds/edits/deletes
+  if (!realtimeEventSource && typeof EventSource !== 'undefined') {
+    try {
+      const es = new EventSource(`${CONFIG.FIREBASE_DB_URL}/.json`);
+      realtimeEventSource = es;
+
+      es.addEventListener('put', e => {
+        try {
+          const packet = JSON.parse(e.data);
+          applyRealtimePathEvent(packet.path, packet.data, false);
+        } catch (err) {
+          console.warn('SSE put parse error:', err);
+        }
+      });
+
+      es.addEventListener('patch', e => {
+        try {
+          const packet = JSON.parse(e.data);
+          applyRealtimePathEvent(packet.path, packet.data, true);
+        } catch (err) {
+          console.warn('SSE patch parse error:', err);
+        }
+      });
+
+      es.onerror = () => {
+        // Browser EventSource automatically reconnects; fallback polling handles interim updates
+      };
+    } catch (err) {
+      console.warn('EventSource init fallback to polling:', err);
+    }
+  }
+
+  // 2. Fallback background heartbeat sync every 4 seconds (guarantees sync even behind strict school firewalls)
+  if (!realtimePollTimer) {
+    realtimePollTimer = setInterval(async () => {
+      // Do not interrupt if a modal dialog is currently being typed in? Actually rendering tables doesn't touch modals!
+      const remoteData = await fbGet('');
+      if (remoteData && typeof remoteData === 'object') {
+        applyRemoteRootSnapshot(remoteData);
+      }
+    }, 4000);
+  }
+
+  // 3. Instant same-browser multi-window sync via storage event
+  window.addEventListener('storage', e => {
+    if (e.key === 'pr_kidjakan_cache' && e.newValue) {
+      try {
+        const parsed = JSON.parse(e.newValue);
+        applyRemoteRootSnapshot(parsed);
+      } catch {
+        // ignore
+      }
+    }
+  });
+}
+
 async function loadAllData() {
   const data = await fbGet('');
   const localCache = getLocalCache();
 
   if (data === null) {
-    // Only seed when Firebase database is genuinely empty (null) AND never seeded before
-    if (localCache && (Object.keys(localCache.students || {}).length > 0 || Object.keys(localCache.teachers || {}).length > 0)) {
-      STATE.teachers = localCache.teachers || {};
-      STATE.students = localCache.students || {};
-      STATE.leaves = localCache.leaves || {};
-      STATE.behaviors = localCache.behaviors || {};
-      STATE.probations = localCache.probations || {};
-      await fbPatch('', {
-        teachers: STATE.teachers,
-        students: STATE.students,
-        leaves: STATE.leaves,
-        behaviors: STATE.behaviors,
-        probations: STATE.probations
-      });
-    } else {
-      STATE.teachers = { ...INITIAL_SEED_DATA.teachers };
-      STATE.students = { ...INITIAL_SEED_DATA.students };
-      STATE.leaves = { ...INITIAL_SEED_DATA.leaves };
-      STATE.behaviors = { ...INITIAL_SEED_DATA.behaviors };
-      STATE.probations = { ...INITIAL_SEED_DATA.probations };
-      await fbPatch('', {
-        teachers: STATE.teachers,
-        students: STATE.students,
-        leaves: STATE.leaves,
-        behaviors: STATE.behaviors,
-        probations: STATE.probations
-      });
-    }
+    // Only seed when Firebase database is genuinely empty (null)
+    const seedSource =
+      localCache && (Object.keys(localCache.students || {}).length > 0 || Object.keys(localCache.teachers || {}).length > 0)
+        ? localCache
+        : INITIAL_SEED_DATA;
+
+    STATE.teachers = { ...(seedSource.teachers || {}) };
+    STATE.students = { ...(seedSource.students || {}) };
+    STATE.leaves = { ...(seedSource.leaves || {}) };
+    STATE.behaviors = { ...(seedSource.behaviors || {}) };
+    STATE.probations = { ...(seedSource.probations || {}) };
+
+    await fbPatch('', {
+      teachers: STATE.teachers,
+      students: STATE.students,
+      leaves: STATE.leaves,
+      behaviors: STATE.behaviors,
+      probations: STATE.probations
+    });
   } else if (data === undefined) {
-    // Network error: use localCache without overwriting Firebase
+    // Network error: use localCache
     if (localCache) {
       STATE.teachers = localCache.teachers || {};
       STATE.students = localCache.students || {};
@@ -311,25 +471,12 @@ async function loadAllData() {
       STATE.probations = localCache.probations || {};
     }
   } else {
-    // Merge remote Firebase data with any local cached entries that haven't synced yet
-    STATE.teachers = { ...(localCache?.teachers || {}), ...(data.teachers || {}) };
-    STATE.students = { ...(localCache?.students || {}), ...(data.students || {}) };
-    STATE.leaves = { ...(localCache?.leaves || {}), ...(data.leaves || {}) };
-    STATE.behaviors = { ...(localCache?.behaviors || {}), ...(data.behaviors || {}) };
-    STATE.probations = { ...(localCache?.probations || {}), ...(data.probations || {}) };
-
-    // If localCache had extra students or teachers that were wiped on Firebase, automatically sync them back to Firebase!
-    const remoteStudentCount = Object.keys(data.students || {}).length;
-    const mergedStudentCount = Object.keys(STATE.students).length;
-    const remoteTeacherCount = Object.keys(data.teachers || {}).length;
-    const mergedTeacherCount = Object.keys(STATE.teachers).length;
-
-    if (mergedStudentCount > remoteStudentCount) {
-      await fbPatch('students', STATE.students);
-    }
-    if (mergedTeacherCount > remoteTeacherCount) {
-      await fbPatch('teachers', STATE.teachers);
-    }
+    // Authoritative sync from Firebase so deletions on other devices are respected immediately
+    STATE.teachers = data.teachers || {};
+    STATE.students = data.students || {};
+    STATE.leaves = data.leaves || {};
+    STATE.behaviors = data.behaviors || {};
+    STATE.probations = data.probations || {};
     saveLocalCache();
   }
   renderAllViews();
@@ -1980,6 +2127,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Restore session if present
   const savedSession = localStorage.getItem('pr_kidjakan_session');
   await loadAllData();
+  startRealtimeSync();
   if (savedSession) {
     try {
       STATE.currentUser = JSON.parse(savedSession);
