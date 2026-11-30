@@ -363,10 +363,10 @@
         <div class="bg-white p-4 rounded-2xl border border-slate-200/80 flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div class="relative w-full sm:w-80">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="student-search" oninput="renderStudentsView()" placeholder="ค้นหารหัสนักเรียน, ชื่อ-สกุล, ชั้นเรียน..."
+            <input type="text" id="student-search" oninput="renderStudentsView()" placeholder="ค้นหารหัสนักเรียน, ชื่อ-สกุล, ครูที่ปรึกษา..."
               class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
           </div>
-          <div class="flex items-center gap-2 w-full sm:w-auto">
+          <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select id="student-grade-filter" onchange="renderStudentsView()"
               class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
               <option value="">ทุกระดับชั้น</option>
@@ -376,6 +376,10 @@
               <option value="ม.4">มัธยมศึกษาปีที่ 4</option>
               <option value="ม.5">มัธยมศึกษาปีที่ 5</option>
               <option value="ม.6">มัธยมศึกษาปีที่ 6</option>
+            </select>
+            <select id="student-room-filter" onchange="renderStudentsView()"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+              <option value="">ทุกห้องเรียน</option>
             </select>
           </div>
         </div>
@@ -900,17 +904,17 @@
     </div>
   </dialog>
 
-  <!-- 7. CSV IMPORT MODAL -->
-  <dialog id="modal-csv-import" class="app-modal max-w-3xl">
-    <div class="p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+  <!-- 7. CSV IMPORT MODAL (Multi-Room / Multi-File Batch Support) -->
+  <dialog id="modal-csv-import" class="app-modal max-w-4xl">
+    <div class="p-6 space-y-4 max-h-[92vh] overflow-y-auto">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
           <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
             <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i>
-            <span>นำเข้าข้อมูลนักเรียนจากไฟล์ CSV</span>
+            <span>นำเข้ารายชื่อนักเรียนจากไฟล์ CSV (รองรับทีละหลายห้อง / หลายไฟล์พร้อมกัน)</span>
           </h3>
           <p class="text-xs text-slate-500 mt-0.5">
-            รองรับคอลัมน์ตามไฟล์ทะเบียนนักเรียน: <strong>เลขที่, รหัสประจำตัว, ชื่อ-สกุล, ระดับชั้น (เช่น ม.1/1), ครูที่ปรึกษา</strong>
+            เลือกไฟล์ CSV ได้พร้อมกันหลายไฟล์ (เช่น ม.1/1, ม.1/2, ม.2/1...) หรือเลือกเพิ่มทีละไฟล์เพื่อสะสมรายชื่อก่อนกดบันทึกครั้งเดียว
           </p>
         </div>
         <button type="button" onclick="closeModal('modal-csv-import')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
@@ -918,31 +922,31 @@
         </button>
       </div>
 
-      <!-- Step 1: Download Sample & Encoding Selection -->
+      <!-- Step 1: Download Sample & Encoding Info -->
       <div class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="text-xs text-blue-900 space-y-0.5">
-          <div class="font-bold">💡 คำแนะนำสำหรับไฟล์ CSV ภาษาไทยจาก Excel</div>
-          <div>ระบบตรวจสอบรหัสภาษาไทยให้อัตโนมัติ (รองรับทั้ง UTF-8 และ TIS-620 / Windows-874 จาก Excel)</div>
+          <div class="font-bold">💡 รองรับการนำเข้าหลายห้องเรียนพร้อมกัน</div>
+          <div>1) กดเลือกไฟล์ CSV หลายไฟล์พร้อมกัน (กด Ctrl หรือ Shift ค้างไว้ตอนเลือกไฟล์) หรือ 2) กดเลือกเพิ่มไฟล์ห้องอื่นๆ เข้าคิวได้เรื่อยๆ</div>
         </div>
         <button type="button" onclick="downloadSampleStudentCSV()"
           class="px-3.5 py-2 rounded-xl bg-white hover:bg-blue-100 text-blue-800 border border-blue-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 shadow-2xs">
           <i data-lucide="download" class="w-4 h-4"></i>
-          <span>ดาวน์โหลดไฟล์ CSV ตัวอย่าง</span>
+          <span>ดาวน์โหลด CSV ตัวอย่าง (หลายห้อง)</span>
         </button>
       </div>
 
-      <!-- Step 2: File Picker & Encoding Switch -->
+      <!-- Step 2: Multi-File Picker & Encoding Switch -->
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
         <div class="sm:col-span-8">
           <label for="csv-file-input"
             class="border-2 border-dashed border-emerald-400 hover:border-emerald-600 bg-emerald-50/50 rounded-2xl p-4 flex items-center justify-center gap-3 cursor-pointer transition">
-            <input type="file" id="csv-file-input" accept=".csv,text/csv" onchange="handleCSVFileSelect(event)" class="hidden" />
-            <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+            <input type="file" id="csv-file-input" accept=".csv,text/csv" multiple onchange="handleCSVFileSelect(event)" class="hidden" />
+            <div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <i data-lucide="folder-plus" class="w-6 h-6"></i>
             </div>
             <div class="text-left">
-              <div id="csv-file-name" class="text-sm font-bold text-emerald-950">คลิกเพื่อเลือกไฟล์ .CSV จากคอมพิวเตอร์</div>
-              <div class="text-xs text-emerald-700">ระบบจะคงเลข 0 นำหน้ารหัสนักเรียน (เช่น 09513) ให้อัตโนมัติ</div>
+              <div id="csv-file-name" class="text-sm font-bold text-emerald-950">คลิกเพื่อเลือกไฟล์ .CSV (เลือกพร้อมกันหลายไฟล์ / หลายห้องได้)</div>
+              <div class="text-xs text-emerald-700">สามารถคลิกปุ่มนี้ซ้ำเพื่อเพิ่มไฟล์ห้องเรียนอื่นเข้าในรายการได้</div>
             </div>
           </label>
         </div>
@@ -961,21 +965,40 @@
         </div>
       </div>
 
+      <!-- Loaded Files & Room Summary Pills -->
+      <div id="csv-batch-summary" class="hidden p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <i data-lucide="layers" class="w-4 h-4 text-blue-600"></i>
+            <span>สรุปห้องเรียนและไฟล์ที่เตรียมนำเข้า:</span>
+          </div>
+          <button type="button" onclick="clearCSVQueue()" class="text-xs font-semibold text-rose-600 hover:underline flex items-center gap-1">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span>ล้างรายการที่เลือกทั้งหมด</span>
+          </button>
+        </div>
+        <!-- Room breakdown chips -->
+        <div id="csv-room-chips" class="flex flex-wrap gap-1.5"></div>
+        <!-- File list chips -->
+        <div id="csv-file-chips" class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/70"></div>
+      </div>
+
       <!-- Step 3: Preview Table -->
       <div id="csv-preview-section" class="hidden space-y-2">
         <div class="flex items-center justify-between">
           <span id="csv-preview-count" class="text-xs font-bold text-slate-800">พบข้อมูลนักเรียน 0 คน</span>
           <span class="text-[11px] text-slate-500">แสดงตัวอย่างข้อมูลที่จะนำเข้าสู่ระบบ</span>
         </div>
-        <div class="table-container max-h-64 overflow-y-auto border border-slate-200 rounded-xl">
+        <div class="table-container max-h-60 overflow-y-auto border border-slate-200 rounded-xl">
           <table class="data-table text-xs">
             <thead>
               <tr>
                 <th>เลขที่</th>
                 <th>รหัสประจำตัว</th>
                 <th>ชื่อ - สกุล</th>
-                <th>ระดับชั้น</th>
+                <th>ระดับชั้น/ห้อง</th>
                 <th>ครูที่ปรึกษา</th>
+                <th>ไฟล์ต้นทาง</th>
               </tr>
             </thead>
             <tbody id="csv-preview-tbody"></tbody>
@@ -990,7 +1013,7 @@
         <button type="button" id="csv-confirm-import-btn" onclick="confirmCSVStudentImport()" disabled
           class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold flex items-center gap-1.5 transition">
           <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-          <span>ยืนยันนำเข้าข้อมูลนักเรียน</span>
+          <span>ยืนยันนำเข้าข้อมูลทุกห้อง</span>
         </button>
       </div>
     </div>
