@@ -196,12 +196,7 @@ async function fbGet(path = '') {
     return await res.json();
   } catch (err) {
     console.warn('Firebase GET fallback to local cache:', err);
-    const cached = localStorage.getItem('pr_kidjakan_cache');
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      return path ? parsed[path] : parsed;
-    }
-    return null;
+    return undefined; // Return undefined on network error so we distinguish from empty null DB
   }
 }
 
@@ -217,6 +212,23 @@ async function fbSet(path, data) {
     return await res.json();
   } catch (err) {
     console.warn('Firebase PUT fallback:', err);
+    saveLocalCache();
+    return data;
+  }
+}
+
+async function fbPatch(path, data) {
+  try {
+    const res = await fetch(`${CONFIG.FIREBASE_DB_URL}/${path}.json`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    if (!res.ok) throw new Error(`Firebase PATCH HTTP ${res.status}`);
+    saveLocalCache();
+    return await res.json();
+  } catch (err) {
+    console.warn('Firebase PATCH fallback:', err);
     saveLocalCache();
     return data;
   }
@@ -247,28 +259,77 @@ function saveLocalCache() {
   }));
 }
 
+function getLocalCache() {
+  try {
+    const raw = localStorage.getItem('pr_kidjakan_cache');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadAllData() {
   const data = await fbGet('');
-  if (!data || (!data.teachers && !data.students)) {
-    // Seed initial data into Firebase so the school app is immediately usable
-    STATE.teachers = { ...INITIAL_SEED_DATA.teachers };
-    STATE.students = { ...INITIAL_SEED_DATA.students };
-    STATE.leaves = { ...INITIAL_SEED_DATA.leaves };
-    STATE.behaviors = { ...INITIAL_SEED_DATA.behaviors };
-    STATE.probations = { ...INITIAL_SEED_DATA.probations };
-    await fbSet('', {
-      teachers: STATE.teachers,
-      students: STATE.students,
-      leaves: STATE.leaves,
-      behaviors: STATE.behaviors,
-      probations: STATE.probations
-    });
+  const localCache = getLocalCache();
+
+  if (data === null) {
+    // Only seed when Firebase database is genuinely empty (null) AND never seeded before
+    if (localCache && (Object.keys(localCache.students || {}).length > 0 || Object.keys(localCache.teachers || {}).length > 0)) {
+      STATE.teachers = localCache.teachers || {};
+      STATE.students = localCache.students || {};
+      STATE.leaves = localCache.leaves || {};
+      STATE.behaviors = localCache.behaviors || {};
+      STATE.probations = localCache.probations || {};
+      await fbPatch('', {
+        teachers: STATE.teachers,
+        students: STATE.students,
+        leaves: STATE.leaves,
+        behaviors: STATE.behaviors,
+        probations: STATE.probations
+      });
+    } else {
+      STATE.teachers = { ...INITIAL_SEED_DATA.teachers };
+      STATE.students = { ...INITIAL_SEED_DATA.students };
+      STATE.leaves = { ...INITIAL_SEED_DATA.leaves };
+      STATE.behaviors = { ...INITIAL_SEED_DATA.behaviors };
+      STATE.probations = { ...INITIAL_SEED_DATA.probations };
+      await fbPatch('', {
+        teachers: STATE.teachers,
+        students: STATE.students,
+        leaves: STATE.leaves,
+        behaviors: STATE.behaviors,
+        probations: STATE.probations
+      });
+    }
+  } else if (data === undefined) {
+    // Network error: use localCache without overwriting Firebase
+    if (localCache) {
+      STATE.teachers = localCache.teachers || {};
+      STATE.students = localCache.students || {};
+      STATE.leaves = localCache.leaves || {};
+      STATE.behaviors = localCache.behaviors || {};
+      STATE.probations = localCache.probations || {};
+    }
   } else {
-    STATE.teachers = data.teachers || {};
-    STATE.students = data.students || {};
-    STATE.leaves = data.leaves || {};
-    STATE.behaviors = data.behaviors || {};
-    STATE.probations = data.probations || {};
+    // Merge remote Firebase data with any local cached entries that haven't synced yet
+    STATE.teachers = { ...(localCache?.teachers || {}), ...(data.teachers || {}) };
+    STATE.students = { ...(localCache?.students || {}), ...(data.students || {}) };
+    STATE.leaves = { ...(localCache?.leaves || {}), ...(data.leaves || {}) };
+    STATE.behaviors = { ...(localCache?.behaviors || {}), ...(data.behaviors || {}) };
+    STATE.probations = { ...(localCache?.probations || {}), ...(data.probations || {}) };
+
+    // If localCache had extra students or teachers that were wiped on Firebase, automatically sync them back to Firebase!
+    const remoteStudentCount = Object.keys(data.students || {}).length;
+    const mergedStudentCount = Object.keys(STATE.students).length;
+    const remoteTeacherCount = Object.keys(data.teachers || {}).length;
+    const mergedTeacherCount = Object.keys(STATE.teachers).length;
+
+    if (mergedStudentCount > remoteStudentCount) {
+      await fbPatch('students', STATE.students);
+    }
+    if (mergedTeacherCount > remoteTeacherCount) {
+      await fbPatch('teachers', STATE.teachers);
+    }
     saveLocalCache();
   }
   renderAllViews();
@@ -1151,6 +1212,14 @@ async function handleStudentSubmit(e) {
   showToast('บันทึกข้อมูลนักเรียนเรียบร้อยแล้ว', 'success');
 }
 
+async function deleteStudent(key) {
+  if (!confirm('ยืนยันการลบข้อมูลนักเรียนรายนี้?')) return;
+  delete STATE.students[key];
+  await fbDelete(`students/${key}`);
+  renderAllViews();
+  showToast('ลบข้อมูลนักเรียนแล้ว', 'info');
+}
+
 // --- CSV Bulk Import for Students (Multi-File & Multi-Room Batch Support) ---
 let csvBatchFiles = []; // Array of { name: string, buffer: ArrayBuffer }
 let parsedCSVStudents = [];
@@ -1490,7 +1559,7 @@ async function confirmCSVStudentImport() {
     }
   });
 
-  await fbSet('students', STATE.students);
+  await fbPatch('students', STATE.students);
 
   btn.disabled = false;
   btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>ยืนยันนำเข้าข้อมูลทุกห้อง</span>';
