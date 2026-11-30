@@ -1365,11 +1365,18 @@ async function handleStudentSubmit(e) {
 }
 
 async function deleteStudent(key) {
-  if (!confirm('ยืนยันการลบข้อมูลนักเรียนรายนี้?')) return;
+  const s = STATE.students[key];
+  const label = s ? `${s.studentId} - ${s.name} (${s.grade}/${s.room})` : '';
+  const ok = await showConfirmPopup({
+    title: 'ยืนยันการลบข้อมูลนักเรียน',
+    message: 'คุณต้องการลบข้อมูลนักเรียนรายนี้ออกจากระบบใช่หรือไม่?',
+    highlight: label
+  });
+  if (!ok) return;
   delete STATE.students[key];
   await fbDelete(`students/${key}`);
   renderAllViews();
-  showToast('ลบข้อมูลนักเรียนแล้ว', 'info');
+  showToast('ลบข้อมูลนักเรียนเรียบร้อยแล้ว', 'info');
 }
 
 // --- CSV Bulk Import for Students (Multi-File & Multi-Room Batch Support) ---
@@ -1742,11 +1749,18 @@ function downloadSampleStudentCSV() {
 }
 
 async function deleteStudent(key) {
-  if (!confirm('ยืนยันการลบข้อมูลนักเรียนรายนี้?')) return;
+  const s = STATE.students[key];
+  const label = s ? `${s.studentId} - ${s.name} (${s.grade}/${s.room})` : '';
+  const ok = await showConfirmPopup({
+    title: 'ยืนยันการลบข้อมูลนักเรียน',
+    message: 'คุณต้องการลบข้อมูลนักเรียนรายนี้ออกจากระบบใช่หรือไม่?',
+    highlight: label
+  });
+  if (!ok) return;
   delete STATE.students[key];
   await fbDelete(`students/${key}`);
   renderAllViews();
-  showToast('ลบข้อมูลนักเรียนแล้ว', 'info');
+  showToast('ลบข้อมูลนักเรียนเรียบร้อยแล้ว', 'info');
 }
 
 // --- Teacher CRUD ---
@@ -1792,7 +1806,14 @@ async function handleTeacherSubmit(e) {
 }
 
 async function deleteTeacher(key) {
-  if (!confirm('ยืนยันการลบข้อมูลครูท่านนี้?')) return;
+  const t = STATE.teachers[key];
+  const label = t ? `${t.name} (${t.position || 'ครู'})` : '';
+  const ok = await showConfirmPopup({
+    title: 'ยืนยันการลบข้อมูลครู',
+    message: 'คุณต้องการลบรายชื่อครู/บุคลากรท่านนี้ออกจากระบบใช่หรือไม่?',
+    highlight: label
+  });
+  if (!ok) return;
   delete STATE.teachers[key];
   await fbDelete(`teachers/${key}`);
   renderAllViews();
@@ -1858,7 +1879,14 @@ async function updateLeaveStatus(key, status) {
 }
 
 async function deleteLeave(key) {
-  if (!confirm('ยืนยันการลบรายการขออนุญาตนี้?')) return;
+  const l = STATE.leaves[key];
+  const label = l ? `${l.studentName} (${l.date} เวลา ${l.timeOut} น.)` : '';
+  const ok = await showConfirmPopup({
+    title: 'ยืนยันการลบใบขออนุญาต',
+    message: 'คุณต้องการลบรายการขออนุญาตออกนอกบริเวณโรงเรียนนี้ใช่หรือไม่?',
+    highlight: label
+  });
+  if (!ok) return;
   delete STATE.leaves[key];
   await fbDelete(`leaves/${key}`);
   renderAllViews();
@@ -1958,7 +1986,14 @@ async function handleBehaviorSubmit(e) {
 }
 
 async function deleteBehavior(key) {
-  if (!confirm('ยืนยันการลบรายการบันทึกพฤติกรรมนี้?')) return;
+  const b = STATE.behaviors[key];
+  const label = b ? `${b.studentName} - ${b.category} (-${b.points} คะแนน)` : '';
+  const ok = await showConfirmPopup({
+    title: 'ยืนยันการลบประวัติพฤติกรรม',
+    message: 'คุณต้องการลบรายการบันทึกพฤติกรรมนี้ใช่หรือไม่?',
+    highlight: label
+  });
+  if (!ok) return;
   delete STATE.behaviors[key];
   await fbDelete(`behaviors/${key}`);
   renderAllViews();
@@ -2040,11 +2075,60 @@ async function toggleProbationStatus(key) {
 }
 
 async function deleteProbation(key) {
-  if (!confirm('ยืนยันการลบข้อมูลทัณฑ์บนนี้?')) return;
+  const p = STATE.probations[key];
+  const label = p ? `${p.studentName} (${p.level})` : '';
+  const ok = await showConfirmPopup({
+    title: 'ยืนยันการลบข้อมูลทัณฑ์บน',
+    message: 'คุณต้องการลบรายการบันทึกทัณฑ์บนนี้ใช่หรือไม่?',
+    highlight: label
+  });
+  if (!ok) return;
   delete STATE.probations[key];
   await fbDelete(`probations/${key}`);
   renderAllViews();
   showToast('ลบรายการทัณฑ์บนแล้ว', 'info');
+}
+
+// ================= CUSTOM CONFIRM POPUP =================
+
+function showConfirmPopup({ title = 'ยืนยันการดำเนินการ', message = 'คุณแน่ใจหรือไม่?', highlight = '' } = {}) {
+  return new Promise(resolve => {
+    const dialog = document.getElementById('modal-confirm');
+    const titleEl = document.getElementById('confirm-modal-title');
+    const msgEl = document.getElementById('confirm-modal-message');
+    const highlightEl = document.getElementById('confirm-modal-highlight');
+    const okBtn = document.getElementById('confirm-modal-ok-btn');
+    const cancelBtn = document.getElementById('confirm-modal-cancel-btn');
+
+    if (!dialog) {
+      resolve(window.confirm(message));
+      return;
+    }
+
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    if (highlight) {
+      highlightEl.textContent = highlight;
+      highlightEl.classList.remove('hidden');
+    } else {
+      highlightEl.classList.add('hidden');
+    }
+
+    const cleanup = result => {
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      dialog.oncancel = null;
+      if (dialog.open) dialog.close();
+      resolve(result);
+    };
+
+    okBtn.onclick = () => cleanup(true);
+    cancelBtn.onclick = () => cleanup(false);
+    dialog.oncancel = () => cleanup(false);
+
+    dialog.showModal();
+    lucide.createIcons();
+  });
 }
 
 // ================= IMAGE LIGHTBOX & UI UTILITIES =================
