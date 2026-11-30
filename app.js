@@ -40,40 +40,48 @@ const INITIAL_SEED_DATA = {
   },
   students: {
     s_66001: {
+      number: '1',
       studentId: '66001',
       name: 'นายกิตติพงศ์ รักเรียน',
       grade: 'ม.4',
       room: '1',
+      advisor: 'นายสมศักดิ์ เกียรติพนม',
       parentName: 'นายสมหมาย รักเรียน',
       parentPhone: '081-234-5678',
       score: 90,
       status: 'ปกติ'
     },
     s_66002: {
+      number: '2',
       studentId: '66002',
       name: 'นายณัฐวุฒิ ใจกล้า',
       grade: 'ม.5',
       room: '2',
+      advisor: 'นายธีรภัทร พนมรักษ์',
       parentName: 'นางสายใจ ใจกล้า',
       parentPhone: '082-345-6789',
       score: 55,
       status: 'ทัณฑ์บน'
     },
     s_66003: {
+      number: '3',
       studentId: '66003',
       name: 'นางสาวพิมพ์ชนก สุขสวัสดิ์',
       grade: 'ม.3',
       room: '1',
+      advisor: 'นางสาววิไลพร ดงรักเจริญ',
       parentName: 'นางวรรณา สุขสวัสดิ์',
       parentPhone: '084-555-7890',
       score: 100,
       status: 'ปกติ'
     },
     s_66004: {
+      number: '4',
       studentId: '66004',
       name: 'นายภาคิน พนมดงรัก',
       grade: 'ม.6',
       room: '1',
+      advisor: 'นายสมศักดิ์ เกียรติพนม',
       parentName: 'นายประเสริฐ พนมดงรัก',
       parentPhone: '089-777-8899',
       score: 75,
@@ -499,8 +507,12 @@ function updatePageHeader(page) {
     },
     students: {
       title: 'ฐานข้อมูลนักเรียน',
-      sub: 'จัดการรายชื่อนักเรียน คะแนนความประพฤติ และข้อมูลติดต่อผู้ปกครอง',
+      sub: 'จัดการรายชื่อนักเรียน นำเข้าไฟล์ CSV คะแนนความประพฤติ และข้อมูลครูที่ปรึกษา/ผู้ปกครอง',
       actions: isTeacher ? `
+        <button type="button" onclick="openCSVImportModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>นำเข้าไฟล์ CSV</span>
+        </button>
         <button type="button" onclick="openStudentModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
           <i data-lucide="user-plus" class="w-4 h-4"></i>
           <span>เพิ่มข้อมูลนักเรียน</span>
@@ -711,13 +723,26 @@ function renderStudentsView() {
       !search ||
       String(s.studentId).toLowerCase().includes(search) ||
       String(s.name).toLowerCase().includes(search) ||
-      String(s.parentName || '').toLowerCase().includes(search);
+      String(s.advisor || '').toLowerCase().includes(search) ||
+      String(s.parentName || '').toLowerCase().includes(search) ||
+      `${s.grade}/${s.room}`.toLowerCase().includes(search);
     return matchGrade && matchSearch;
+  });
+
+  // Sort by grade, room, and number (เลขที่)
+  entries.sort(([, a], [, b]) => {
+    const classA = `${a.grade || ''}/${a.room || ''}`;
+    const classB = `${b.grade || ''}/${b.room || ''}`;
+    if (classA !== classB) return classA.localeCompare(classB, 'th');
+    const numA = Number(a.number || 9999);
+    const numB = Number(b.number || 9999);
+    if (numA !== numB) return numA - numB;
+    return String(a.studentId || '').localeCompare(String(b.studentId || ''));
   });
 
   const tbody = document.getElementById('students-table-body');
   if (entries.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400">ไม่พบข้อมูลนักเรียนที่ค้นหา</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-400">ไม่พบข้อมูลนักเรียนที่ค้นหา</td></tr>`;
     return;
   }
 
@@ -733,12 +758,14 @@ function renderStudentsView() {
 
     return `
       <tr>
+        <td class="text-center font-semibold text-slate-600">${escapeHtml(s.number || '-')}</td>
         <td class="font-mono font-bold text-blue-900">${escapeHtml(s.studentId)}</td>
         <td class="font-semibold text-slate-900">${escapeHtml(s.name)}</td>
-        <td><span class="badge badge-neutral">${escapeHtml(s.grade)}/${escapeHtml(s.room)}</span></td>
+        <td><span class="badge badge-neutral">${escapeHtml(s.grade)}${s.room ? '/' + escapeHtml(s.room) : ''}</span></td>
+        <td class="text-xs text-slate-700 max-w-[200px]">${escapeHtml(s.advisor || '-')}</td>
         <td>
           <div class="text-sm text-slate-800">${escapeHtml(s.parentName || '-')}</div>
-          <div class="text-xs text-slate-500">${escapeHtml(s.parentPhone || '-')}</div>
+          <div class="text-xs text-slate-500">${escapeHtml(s.parentPhone || '')}</div>
         </td>
         <td>
           <span class="font-bold text-base ${scoreColor}">${score}</span>
@@ -1065,10 +1092,12 @@ function openStudentModal(key = '') {
   if (key && STATE.students[key]) {
     const s = STATE.students[key];
     document.getElementById('modal-student-title').textContent = 'แก้ไขข้อมูลนักเรียน';
+    document.getElementById('student-number').value = s.number || '';
     document.getElementById('student-id').value = s.studentId;
     document.getElementById('student-name').value = s.name;
     document.getElementById('student-grade').value = s.grade;
     document.getElementById('student-room').value = s.room;
+    document.getElementById('student-advisor').value = s.advisor || '';
     document.getElementById('student-parent').value = s.parentName || '';
     document.getElementById('student-phone').value = s.parentPhone || '';
     document.getElementById('student-score').value = s.score ?? 100;
@@ -1081,12 +1110,15 @@ function openStudentModal(key = '') {
 
 async function handleStudentSubmit(e) {
   e.preventDefault();
-  const key = document.getElementById('student-key').value || `s_${Date.now()}`;
+  const sid = document.getElementById('student-id').value.trim();
+  const key = document.getElementById('student-key').value || `s_${sid.replace(/[^a-zA-Z0-9_-]/g, '') || Date.now()}`;
   const studentData = {
-    studentId: document.getElementById('student-id').value.trim(),
+    number: document.getElementById('student-number').value.trim(),
+    studentId: sid,
     name: document.getElementById('student-name').value.trim(),
     grade: document.getElementById('student-grade').value,
     room: document.getElementById('student-room').value.trim(),
+    advisor: document.getElementById('student-advisor').value.trim(),
     parentName: document.getElementById('student-parent').value.trim(),
     parentPhone: document.getElementById('student-phone').value.trim(),
     score: Number(document.getElementById('student-score').value || 100),
@@ -1098,6 +1130,284 @@ async function handleStudentSubmit(e) {
   closeModal('modal-student');
   renderAllViews();
   showToast('บันทึกข้อมูลนักเรียนเรียบร้อยแล้ว', 'success');
+}
+
+// --- CSV Bulk Import for Students ---
+let rawCSVFileBuffer = null;
+let parsedCSVStudents = [];
+
+function openCSVImportModal() {
+  rawCSVFileBuffer = null;
+  parsedCSVStudents = [];
+  const fileInput = document.getElementById('csv-file-input');
+  if (fileInput) fileInput.value = '';
+  document.getElementById('csv-file-name').textContent = 'คลิกเพื่อเลือกไฟล์ .CSV จากคอมพิวเตอร์';
+  document.getElementById('csv-preview-section').classList.add('hidden');
+  document.getElementById('csv-confirm-import-btn').disabled = true;
+  openModal('modal-csv-import');
+  lucide.createIcons();
+}
+
+function handleCSVFileSelect(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  document.getElementById('csv-file-name').textContent = `ไฟล์ที่เลือก: ${file.name}`;
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    rawCSVFileBuffer = e.target.result;
+    reparseSelectedCSV();
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function decodeCSVBuffer(buffer, encodingMode) {
+  if (!buffer) return '';
+  if (encodingMode === 'UTF-8') {
+    return new TextDecoder('utf-8').decode(buffer);
+  }
+  if (encodingMode === 'windows-874') {
+    return new TextDecoder('windows-874').decode(buffer);
+  }
+  // Auto-detect: try UTF-8 with fatal=true first; if invalid byte sequences exist (like TIS-620 from Thai Excel), fallback to windows-874
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder('windows-874').decode(buffer);
+  }
+}
+
+function parseCSVLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function splitGradeAndRoom(rawClass) {
+  const cleaned = String(rawClass || '').trim();
+  if (!cleaned) return { grade: 'ม.1', room: '1' };
+  if (cleaned.includes('/')) {
+    const [g, r] = cleaned.split('/');
+    let grade = g.trim();
+    if (/^[1-6]$/.test(grade)) grade = `ม.${grade}`;
+    return { grade: grade || 'ม.1', room: (r || '1').trim() };
+  }
+  return { grade: cleaned, room: '1' };
+}
+
+function reparseSelectedCSV() {
+  if (!rawCSVFileBuffer) return;
+  const encodingMode = document.getElementById('csv-encoding-select')?.value || 'auto';
+  const text = decodeCSVBuffer(rawCSVFileBuffer, encodingMode).replace(/^\uFEFF/, '');
+  const lines = text
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0);
+
+  if (lines.length === 0) {
+    showToast('ไม่พบข้อมูลในไฟล์ CSV', 'warning');
+    return;
+  }
+
+  // Detect header columns or use default column layout from user screenshot:
+  // Col A: เลขที่ | Col B: รหัสประจำตัว | Col C: ชื่อ-สกุล | Col D: ระดับชั้น | Col E: ครูที่ปรึกษา
+  const firstRow = parseCSVLine(lines[0]);
+  const hasHeader = firstRow.some(cell =>
+    /เลขที่|รหัส|ชื่อ|ระดับชั้น|ชั้น|ครูที่ปรึกษา|student|name/i.test(cell)
+  );
+
+  let idxNumber = 0;
+  let idxStudentId = 1;
+  let idxName = 2;
+  let idxClass = 3;
+  let idxAdvisor = 4;
+  let idxParent = -1;
+  let idxPhone = -1;
+
+  if (hasHeader) {
+    firstRow.forEach((col, idx) => {
+      const c = col.replace(/\s+/g, '');
+      if (/^เลขที่|no\.?|number/i.test(c)) idxNumber = idx;
+      else if (/รหัส|studentid|id/i.test(c)) idxStudentId = idx;
+      else if (/ชื่อ|name/i.test(c) && !/ผู้ปกครอง|ครู/i.test(c)) idxName = idx;
+      else if (/ระดับชั้น|ชั้น|ห้อง|grade|class/i.test(c)) idxClass = idx;
+      else if (/ครูที่ปรึกษา|ที่ปรึกษา|advisor|teacher/i.test(c)) idxAdvisor = idx;
+      else if (/ผู้ปกครอง|parent/i.test(c)) idxParent = idx;
+      else if (/เบอร์|โทร|phone|tel/i.test(c)) idxPhone = idx;
+    });
+  }
+
+  const startRow = hasHeader ? 1 : 0;
+  const results = [];
+
+  for (let r = startRow; r < lines.length; r++) {
+    const cols = parseCSVLine(lines[r]);
+    if (cols.length < 2) continue;
+
+    let rawId = (cols[idxStudentId] || '').replace(/^['"]+|['"]+$/g, '').trim();
+    const rawName = (cols[idxName] || '').trim();
+    if (!rawId && !rawName) continue;
+
+    // Preserve 5-digit leading zero if Excel stripped it (e.g., 9513 -> 09513)
+    if (/^\d{4}$/.test(rawId)) {
+      rawId = '0' + rawId;
+    }
+
+    const numberVal = idxNumber >= 0 ? (cols[idxNumber] || '').trim() : String(results.length + 1);
+    const rawClass = idxClass >= 0 ? (cols[idxClass] || '').trim() : 'ม.1/1';
+    const { grade, room } = splitGradeAndRoom(rawClass);
+
+    // If advisor spans multiple trailing columns (due to unquoted comma between co-advisors like "นายบรรจง ทองกระจาย ,นายวรัชญ์ แจ่มแจ้ง")
+    let advisorVal = '';
+    if (idxAdvisor >= 0 && cols.length > idxAdvisor) {
+      if (idxParent === -1 && idxPhone === -1) {
+        advisorVal = cols.slice(idxAdvisor).filter(Boolean).join(' ,');
+      } else {
+        advisorVal = (cols[idxAdvisor] || '').trim();
+      }
+    }
+
+    const parentName = idxParent >= 0 ? (cols[idxParent] || '').trim() : '';
+    const parentPhone = idxPhone >= 0 ? (cols[idxPhone] || '').trim() : '';
+
+    results.push({
+      number: numberVal,
+      studentId: rawId,
+      name: rawName,
+      grade,
+      room,
+      advisor: advisorVal,
+      parentName,
+      parentPhone,
+      score: 100,
+      status: 'ปกติ'
+    });
+  }
+
+  parsedCSVStudents = results;
+  renderCSVPreviewTable();
+}
+
+function renderCSVPreviewTable() {
+  const section = document.getElementById('csv-preview-section');
+  const countEl = document.getElementById('csv-preview-count');
+  const tbody = document.getElementById('csv-preview-tbody');
+  const confirmBtn = document.getElementById('csv-confirm-import-btn');
+
+  if (parsedCSVStudents.length === 0) {
+    section.classList.add('hidden');
+    confirmBtn.disabled = true;
+    showToast('ไม่พบแถวข้อมูลนักเรียนที่ถูกต้องในไฟล์ CSV', 'warning');
+    return;
+  }
+
+  section.classList.remove('hidden');
+  confirmBtn.disabled = false;
+  countEl.textContent = `พบข้อมูลนักเรียนพร้อมนำเข้า ${parsedCSVStudents.length} คน`;
+
+  tbody.innerHTML = parsedCSVStudents.slice(0, 100).map(s => `
+    <tr>
+      <td class="text-center font-semibold">${escapeHtml(s.number)}</td>
+      <td class="font-mono font-bold text-blue-900">${escapeHtml(s.studentId)}</td>
+      <td class="font-semibold text-slate-900">${escapeHtml(s.name)}</td>
+      <td><span class="badge badge-neutral">${escapeHtml(s.grade)}/${escapeHtml(s.room)}</span></td>
+      <td class="text-slate-600">${escapeHtml(s.advisor || '-')}</td>
+    </tr>
+  `).join('');
+}
+
+async function confirmCSVStudentImport() {
+  if (parsedCSVStudents.length === 0) return;
+
+  const btn = document.getElementById('csv-confirm-import-btn');
+  const overwrite = document.getElementById('csv-overwrite-existing')?.checked ?? true;
+  btn.disabled = true;
+  btn.innerHTML = '<span>กำลังบันทึกข้อมูลขึ้น Firebase...</span>';
+
+  // Map existing students by studentId for quick lookup
+  const existingMap = {};
+  Object.entries(STATE.students).forEach(([k, s]) => {
+    if (s && s.studentId) {
+      existingMap[String(s.studentId).trim()] = k;
+    }
+  });
+
+  let addedCount = 0;
+  let updatedCount = 0;
+
+  parsedCSVStudents.forEach(item => {
+    const sid = String(item.studentId).trim();
+    if (!sid) return;
+
+    const existingKey = existingMap[sid];
+    if (existingKey) {
+      if (overwrite) {
+        const prev = STATE.students[existingKey];
+        STATE.students[existingKey] = {
+          ...prev,
+          number: item.number || prev.number || '',
+          studentId: sid,
+          name: item.name || prev.name,
+          grade: item.grade || prev.grade,
+          room: item.room || prev.room,
+          advisor: item.advisor || prev.advisor || '',
+          parentName: item.parentName || prev.parentName || '',
+          parentPhone: item.parentPhone || prev.parentPhone || ''
+        };
+        updatedCount++;
+      }
+    } else {
+      const newKey = `s_${sid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      STATE.students[newKey] = item;
+      addedCount++;
+    }
+  });
+
+  await fbSet('students', STATE.students);
+
+  btn.disabled = false;
+  btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>ยืนยันนำเข้าข้อมูลนักเรียน</span>';
+  closeModal('modal-csv-import');
+  renderAllViews();
+  showToast(`นำเข้าสำเร็จ! เพิ่มใหม่ ${addedCount} คน, อัปเดต ${updatedCount} คน`, 'success');
+}
+
+function downloadSampleStudentCSV() {
+  const sampleRows = [
+    ['เลขที่', 'รหัสประจำตัว', 'ชื่อ-สกุล', 'ระดับชั้น', 'ครูที่ปรึกษา'],
+    ['1', '09513', 'ด.ช.กิตติพงศ์ รักเรียน', 'ม.1/1', '"นายบรรจง ทองกระจาย ,นายวรัชญ์ แจ่มแจ้ง"'],
+    ['2', '09514', 'ด.ช.จิรายุ สุขใจ', 'ม.1/1', '"นายบรรจง ทองกระจาย ,นายวรัชญ์ แจ่มแจ้ง"'],
+    ['3', '09515', 'ด.ช.เจษฎา พนมดงรัก', 'ม.1/1', '"นายบรรจง ทองกระจาย ,นายวรัชญ์ แจ่มแจ้ง"'],
+    ['15', '09525', 'ด.ญ.กชกร ตั้งใจเรียน', 'ม.1/1', '"นายบรรจง ทองกระจาย ,นายวรัชญ์ แจ่มแจ้ง"']
+  ];
+  const csvContent = '\uFEFF' + sampleRows.map(r => r.join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ตัวอย่างไฟล์นำเข้านักเรียน_พนมดงรักวิทยา.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 async function deleteStudent(key) {
