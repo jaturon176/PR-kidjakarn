@@ -1243,15 +1243,22 @@ function parseCSVLine(line) {
 }
 
 function splitGradeAndRoom(rawClass) {
-  const cleaned = String(rawClass || '').trim();
+  const cleaned = String(rawClass || '').trim().replace(/\s+/g, '');
   if (!cleaned) return { grade: 'ม.1', room: '1' };
   if (cleaned.includes('/')) {
     const [g, r] = cleaned.split('/');
     let grade = g.trim();
     if (/^[1-6]$/.test(grade)) grade = `ม.${grade}`;
+    if (/^ปวช\.?[1-3]$/i.test(grade)) {
+      grade = 'ปวช.' + grade.replace(/\D/g, '');
+    }
     return { grade: grade || 'ม.1', room: (r || '1').trim() };
   }
-  return { grade: cleaned, room: '1' };
+  let gradeOnly = cleaned;
+  if (/^ปวช\.?[1-3]$/i.test(gradeOnly)) {
+    gradeOnly = 'ปวช.' + gradeOnly.replace(/\D/g, '');
+  }
+  return { grade: gradeOnly, room: '1' };
 }
 
 function parseSingleCSVText(text, sourceFileName) {
