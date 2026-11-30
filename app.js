@@ -1014,6 +1014,7 @@ function renderStudentsView() {
       </tr>
     `;
   }).join('');
+  lucide.createIcons();
 }
 
 // 3. RENDER TEACHERS TABLE
@@ -1063,6 +1064,7 @@ function renderTeachersView() {
       </tr>
     `;
   }).join('');
+  lucide.createIcons();
 }
 
 // 4. RENDER LEAVE PERMISSIONS
@@ -1127,6 +1129,7 @@ function renderLeavesView() {
       </td>
     </tr>
   `).join('');
+  lucide.createIcons();
 }
 
 // 5. RENDER BEHAVIORS GRID
@@ -1209,6 +1212,7 @@ function renderBehaviorsView() {
       ` : ''}
     </div>
   `).join('');
+  lucide.createIcons();
 }
 
 // 6. RENDER PROBATIONS TABLE
@@ -1277,6 +1281,7 @@ function renderProbationsView() {
       </tr>
     `;
   }).join('');
+  lucide.createIcons();
 }
 
 // ================= MODAL CONTROLLERS & CRUD ACTIONS =================
