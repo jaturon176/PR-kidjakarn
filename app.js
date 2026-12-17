@@ -1300,21 +1300,229 @@ function closeModal(id) {
   }
 }
 
-function populateStudentSelect(selectId, preselectId = '') {
-  const select = document.getElementById(selectId);
-  const students = Object.values(STATE.students);
+const STUDENT_PICKER_STATE = {
+  leave: { onSelect: null, activeIndex: -1, matches: [] },
+  behavior: { onSelect: null, activeIndex: -1, matches: [] },
+  probation: { onSelect: null, activeIndex: -1, matches: [] }
+};
+
+function getSortedStudentsList() {
+  return Object.values(STATE.students).sort((a, b) => {
+    const classA = `${a.grade || ''}/${a.room || ''}`;
+    const classB = `${b.grade || ''}/${b.room || ''}`;
+    if (classA !== classB) return classA.localeCompare(classB, 'th');
+    const numA = Number(a.number || 9999);
+    const numB = Number(b.number || 9999);
+    if (numA !== numB) return numA - numB;
+    return String(a.studentId || '').localeCompare(String(b.studentId || ''));
+  });
+}
+
+function initStudentPicker(prefix, { preselectId = '', onSelect = null } = {}) {
+  const hiddenInput = document.getElementById(`${prefix}-student-select`);
+  const searchInput = document.getElementById(`${prefix}-student-search`);
+  const clearBtn = document.getElementById(`${prefix}-student-clear`);
+  const dropdown = document.getElementById(`${prefix}-student-dropdown`);
+  const hintEl = document.getElementById(`${prefix}-student-selected-hint`);
+  if (!hiddenInput || !searchInput || !dropdown) return;
+
+  STUDENT_PICKER_STATE[prefix].onSelect = onSelect;
+  STUDENT_PICKER_STATE[prefix].activeIndex = -1;
+  dropdown.classList.add('hidden');
+
+  const students = getSortedStudentsList();
+
+  // If logged in as a student, lock to self
   if (STATE.currentUser?.role === 'student') {
     const me = students.find(s => s.studentId === STATE.currentUser.id);
     if (me) {
-      select.innerHTML = `<option value="${escapeHtml(me.studentId)}">${escapeHtml(me.studentId)} - ${escapeHtml(me.name)} (${escapeHtml(me.grade)}/${escapeHtml(me.room)})</option>`;
+      hiddenInput.value = me.studentId;
+      searchInput.value = `${me.studentId} - ${me.name} (${me.grade}/${me.room})`;
+      searchInput.readOnly = true;
+      clearBtn?.classList.add('hidden');
+      if (hintEl) {
+        hintEl.textContent = `✓ เลือกนักเรียน: ${me.name} (${me.grade}/${me.room})`;
+        hintEl.classList.remove('hidden');
+      }
+      if (typeof onSelect === 'function') onSelect(me);
       return;
     }
   }
-  select.innerHTML = students.map(s => `
-    <option value="${escapeHtml(s.studentId)}" ${s.studentId === preselectId ? 'selected' : ''}>
-      ${escapeHtml(s.studentId)} - ${escapeHtml(s.name)} (${escapeHtml(s.grade)}/${escapeHtml(s.room)})
-    </option>
-  `).join('');
+
+  searchInput.readOnly = false;
+
+  if (preselectId) {
+    const target = students.find(s => String(s.studentId).trim() === String(preselectId).trim());
+    if (target) {
+      selectStudentInPicker(prefix, target.studentId, false);
+      return;
+    }
+  }
+
+  hiddenInput.value = '';
+  searchInput.value = '';
+  clearBtn?.classList.add('hidden');
+  hintEl?.classList.add('hidden');
+}
+
+function renderStudentPickerDropdown(prefix, query = '') {
+  const dropdown = document.getElementById(`${prefix}-student-dropdown`);
+  const searchInput = document.getElementById(`${prefix}-student-search`);
+  if (!dropdown || !searchInput || searchInput.readOnly) return;
+
+  const q = String(query || '').toLowerCase().trim();
+  const allStudents = getSortedStudentsList();
+  const matches = !q
+    ? allStudents
+    : allStudents.filter(s => {
+        const fullClass = `${s.grade || ''}/${s.room || ''}`.toLowerCase();
+        const combined = `${s.studentId || ''} ${s.name || ''} ${fullClass} ${s.advisor || ''}`.toLowerCase();
+        return combined.includes(q);
+      });
+
+  const limited = matches.slice(0, 60);
+  STUDENT_PICKER_STATE[prefix].matches = limited;
+  STUDENT_PICKER_STATE[prefix].activeIndex = -1;
+
+  if (limited.length === 0) {
+    dropdown.innerHTML = `
+      <div class="p-4 text-center text-xs text-slate-400">
+        ไม่พบรายชื่อนักเรียนที่ตรงกับ "${escapeHtml(query)}"
+      </div>
+    `;
+  } else {
+    dropdown.innerHTML = limited
+      .map(
+        (s, idx) => `
+      <button type="button" data-picker-idx="${idx}"
+        onclick="selectStudentInPicker('${prefix}', '${escapeHtml(s.studentId)}')"
+        class="w-full text-left px-3.5 py-2.5 hover:bg-blue-50 transition flex items-center justify-between gap-2 text-sm">
+        <div class="min-w-0">
+          <div class="font-semibold text-slate-900 truncate">${escapeHtml(s.name)}</div>
+          <div class="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+            <span class="font-mono font-bold text-blue-800">${escapeHtml(s.studentId)}</span>
+            <span>•</span>
+            <span>ชั้น ${escapeHtml(s.grade || '')}${s.room ? '/' + escapeHtml(s.room) : ''}</span>
+            ${s.number ? `<span>• เลขที่ ${escapeHtml(s.number)}</span>` : ''}
+          </div>
+        </div>
+        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
+          ${Number(s.score ?? 100)} คะแนน
+        </span>
+      </button>
+    `
+      )
+      .join('') +
+      (matches.length > 60
+        ? `<div class="px-3.5 py-2 bg-slate-50 text-[11px] text-slate-500 text-center">แสดง 60 จากทั้งหมด ${matches.length} รายการ — พิมพ์ชื่อหรือรหัสเพิ่มเพื่อค้นหาให้แคบลง</div>`
+        : '');
+  }
+
+  dropdown.classList.remove('hidden');
+}
+
+function selectStudentInPicker(prefix, studentId, triggerFocusOut = true) {
+  const hiddenInput = document.getElementById(`${prefix}-student-select`);
+  const searchInput = document.getElementById(`${prefix}-student-search`);
+  const clearBtn = document.getElementById(`${prefix}-student-clear`);
+  const dropdown = document.getElementById(`${prefix}-student-dropdown`);
+  const hintEl = document.getElementById(`${prefix}-student-selected-hint`);
+  if (!hiddenInput || !searchInput) return;
+
+  const st = Object.values(STATE.students).find(s => String(s.studentId).trim() === String(studentId).trim());
+  if (!st) return;
+
+  hiddenInput.value = st.studentId;
+  searchInput.value = `${st.studentId} - ${st.name} (${st.grade}/${st.room})`;
+  clearBtn?.classList.remove('hidden');
+  if (triggerFocusOut) dropdown?.classList.add('hidden');
+  if (hintEl) {
+    hintEl.textContent = `✓ เลือกแล้ว: ${st.name} ชั้น ${st.grade}/${st.room} (คะแนนคงเหลือ ${st.score ?? 100})`;
+    hintEl.classList.remove('hidden');
+  }
+
+  const cb = STUDENT_PICKER_STATE[prefix]?.onSelect;
+  if (typeof cb === 'function') cb(st);
+}
+
+function clearStudentPicker(prefix) {
+  const hiddenInput = document.getElementById(`${prefix}-student-select`);
+  const searchInput = document.getElementById(`${prefix}-student-search`);
+  const clearBtn = document.getElementById(`${prefix}-student-clear`);
+  const hintEl = document.getElementById(`${prefix}-student-selected-hint`);
+  if (!hiddenInput || !searchInput || searchInput.readOnly) return;
+
+  hiddenInput.value = '';
+  searchInput.value = '';
+  clearBtn?.classList.add('hidden');
+  hintEl?.classList.add('hidden');
+  renderStudentPickerDropdown(prefix, '');
+  searchInput.focus();
+}
+
+function bindStudentPickerEvents(prefix) {
+  const searchInput = document.getElementById(`${prefix}-student-search`);
+  const hiddenInput = document.getElementById(`${prefix}-student-select`);
+  const clearBtn = document.getElementById(`${prefix}-student-clear`);
+  const dropdown = document.getElementById(`${prefix}-student-dropdown`);
+  const hintEl = document.getElementById(`${prefix}-student-selected-hint`);
+  if (!searchInput || !dropdown) return;
+
+  searchInput.addEventListener('focus', () => {
+    if (searchInput.readOnly) return;
+    // If already selected, show all students so user can switch easily; if typing, filter by query
+    const query = hiddenInput.value ? '' : searchInput.value;
+    renderStudentPickerDropdown(prefix, query);
+  });
+
+  searchInput.addEventListener('input', () => {
+    if (searchInput.readOnly) return;
+    hiddenInput.value = '';
+    hintEl?.classList.add('hidden');
+    if (searchInput.value.trim()) {
+      clearBtn?.classList.remove('hidden');
+    } else {
+      clearBtn?.classList.add('hidden');
+    }
+    renderStudentPickerDropdown(prefix, searchInput.value);
+  });
+
+  searchInput.addEventListener('keydown', e => {
+    if (dropdown.classList.contains('hidden')) return;
+    const state = STUDENT_PICKER_STATE[prefix];
+    const items = dropdown.querySelectorAll('button[data-picker-idx]');
+    if (items.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      state.activeIndex = Math.min(state.activeIndex + 1, items.length - 1);
+      highlightPickerItem(items, state.activeIndex);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      state.activeIndex = Math.max(state.activeIndex - 1, 0);
+      highlightPickerItem(items, state.activeIndex);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const idx = state.activeIndex >= 0 ? state.activeIndex : 0;
+      const target = state.matches[idx];
+      if (target) selectStudentInPicker(prefix, target.studentId);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      dropdown.classList.add('hidden');
+    }
+  });
+}
+
+function highlightPickerItem(items, activeIdx) {
+  items.forEach((btn, i) => {
+    if (i === activeIdx) {
+      btn.classList.add('bg-blue-50', 'ring-1', 'ring-inset', 'ring-blue-300');
+      btn.scrollIntoView({ block: 'nearest' });
+    } else {
+      btn.classList.remove('bg-blue-50', 'ring-1', 'ring-inset', 'ring-blue-300');
+    }
+  });
 }
 
 // --- Student CRUD ---
@@ -1823,27 +2031,28 @@ async function deleteTeacher(key) {
 // --- Leave Permission CRUD ---
 function openLeaveModal() {
   document.getElementById('form-leave').reset();
-  populateStudentSelect('leave-student-select');
   document.getElementById('leave-date').value = new Date().toISOString().slice(0, 10);
   document.getElementById('leave-time-out').value = '10:30';
 
-  // Auto-fill parent info from selected student
-  const syncStudentParent = () => {
-    const sid = document.getElementById('leave-student-select').value;
-    const st = Object.values(STATE.students).find(s => s.studentId === sid);
+  const syncStudentParent = st => {
     if (st) {
       document.getElementById('leave-parent-name').value = st.parentName || '';
       document.getElementById('leave-parent-phone').value = st.parentPhone || '';
     }
   };
-  document.getElementById('leave-student-select').onchange = syncStudentParent;
-  syncStudentParent();
+  initStudentPicker('leave', { onSelect: syncStudentParent });
   openModal('modal-leave');
+  lucide.createIcons();
 }
 
 async function handleLeaveSubmit(e) {
   e.preventDefault();
-  const sid = document.getElementById('leave-student-select').value;
+  const sid = document.getElementById('leave-student-select').value.trim();
+  if (!sid) {
+    showToast('กรุณาพิมพ์ค้นหาและคลิกเลือกนักเรียนจากรายการ', 'warning');
+    document.getElementById('leave-student-search')?.focus();
+    return;
+  }
   const st = Object.values(STATE.students).find(s => s.studentId === sid);
   const key = `l_${Date.now()}`;
 
@@ -1901,9 +2110,10 @@ function openBehaviorModal() {
   selectedBehaviorFile = null;
   document.getElementById('behavior-image-preview-wrap').classList.add('hidden');
   document.getElementById('behavior-upload-placeholder').classList.remove('hidden');
-  populateStudentSelect('behavior-student-select');
+  initStudentPicker('behavior');
   document.getElementById('behavior-date').value = new Date().toISOString().slice(0, 10);
   openModal('modal-behavior');
+  lucide.createIcons();
 }
 
 function selectBehaviorPreset(category, points) {
@@ -1926,6 +2136,13 @@ function previewBehaviorImage(event) {
 
 async function handleBehaviorSubmit(e) {
   e.preventDefault();
+  const sid = document.getElementById('behavior-student-select').value.trim();
+  if (!sid) {
+    showToast('กรุณาพิมพ์ค้นหาและคลิกเลือกนักเรียนที่กระทำผิดจากรายการ', 'warning');
+    document.getElementById('behavior-student-search')?.focus();
+    return;
+  }
+
   const submitBtn = document.getElementById('behavior-submit-btn');
   const statusEl = document.getElementById('behavior-upload-status');
   submitBtn.disabled = true;
@@ -1945,7 +2162,6 @@ async function handleBehaviorSubmit(e) {
     submitBtn.disabled = false;
   }
 
-  const sid = document.getElementById('behavior-student-select').value;
   const studentEntry = Object.entries(STATE.students).find(([, s]) => s.studentId === sid);
   const st = studentEntry ? studentEntry[1] : null;
   const points = Number(document.getElementById('behavior-points').value || 0);
@@ -2003,22 +2219,19 @@ async function deleteBehavior(key) {
 // --- Probation CRUD ---
 function openProbationModal(preselectStudentId = '', prefillReason = '') {
   document.getElementById('form-probation').reset();
-  populateStudentSelect('probation-student-select', preselectStudentId);
   document.getElementById('probation-date').value = new Date().toISOString().slice(0, 10);
   if (prefillReason) {
     document.getElementById('probation-reason').value = prefillReason;
   }
 
-  const syncParent = () => {
-    const sid = document.getElementById('probation-student-select').value;
-    const st = Object.values(STATE.students).find(s => s.studentId === sid);
+  const syncParent = st => {
     if (st) {
       document.getElementById('probation-parent').value = st.parentName || '';
     }
   };
-  document.getElementById('probation-student-select').onchange = syncParent;
-  syncParent();
+  initStudentPicker('probation', { preselectId: preselectStudentId, onSelect: syncParent });
   openModal('modal-probation');
+  lucide.createIcons();
 }
 
 function prefillProbationFromBehavior(studentId, reason) {
@@ -2028,7 +2241,12 @@ function prefillProbationFromBehavior(studentId, reason) {
 
 async function handleProbationSubmit(e) {
   e.preventDefault();
-  const sid = document.getElementById('probation-student-select').value;
+  const sid = document.getElementById('probation-student-select').value.trim();
+  if (!sid) {
+    showToast('กรุณาพิมพ์ค้นหาและคลิกเลือกนักเรียนที่ทำทัณฑ์บนจากรายการ', 'warning');
+    document.getElementById('probation-student-search')?.focus();
+    return;
+  }
   const studentEntry = Object.entries(STATE.students).find(([, s]) => s.studentId === sid);
   const st = studentEntry ? studentEntry[1] : null;
   const key = `p_${Date.now()}`;
@@ -2197,6 +2415,20 @@ async function initApp() {
   document.getElementById('form-leave').addEventListener('submit', handleLeaveSubmit);
   document.getElementById('form-behavior').addEventListener('submit', handleBehaviorSubmit);
   document.getElementById('form-probation').addEventListener('submit', handleProbationSubmit);
+
+  // Bind searchable student pickers
+  ['leave', 'behavior', 'probation'].forEach(prefix => bindStudentPickerEvents(prefix));
+
+  // Close open student picker dropdowns when clicking outside their combobox
+  document.addEventListener('click', e => {
+    ['leave', 'behavior', 'probation'].forEach(prefix => {
+      const box = document.getElementById(`${prefix}-student-combobox`);
+      const dropdown = document.getElementById(`${prefix}-student-dropdown`);
+      if (box && dropdown && !box.contains(e.target)) {
+        dropdown.classList.add('hidden');
+      }
+    });
+  });
 
   // Close modal when clicking backdrop
   document.querySelectorAll('dialog.app-modal').forEach(dialog => {
