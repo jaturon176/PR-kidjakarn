@@ -394,3 +394,11 @@ dialog.app-modal[open]::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+/* QR Code container sizing */
+.qr-svg-wrap svg {
+  width: 210px !important;
+  height: 210px !important;
+  display: block;
+  border-radius: 0.5rem;
+}

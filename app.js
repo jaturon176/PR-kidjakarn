@@ -199,6 +199,9 @@ const INITIAL_SEED_DATA = {
 const STATE = {
   currentUser: null, // { role: 'teacher'|'student', id, name, position, key }
   currentPage: 'dashboard',
+  pendingApproveLeaveKey: null,
+  activeQrLeaveKey: null,
+  activeApproveLeaveKey: null,
   teachers: {},
   students: {},
   leaves: {},
@@ -684,12 +687,25 @@ function enterAppShell() {
   mobileBadge.className = u.role === 'teacher' ? 'badge badge-info' : 'badge badge-warning';
 
   applyRoleMenuPermissions();
-  navigateTo(u.role === 'student' ? 'leaves' : 'dashboard');
+  document.getElementById('qr-login-banner')?.classList.add('hidden');
+
+  if (u.role === 'teacher' && STATE.pendingApproveLeaveKey) {
+    const targetKey = STATE.pendingApproveLeaveKey;
+    STATE.pendingApproveLeaveKey = null;
+    clearApproveQueryParam();
+    navigateTo('leaves');
+    openLeaveApproveModal(targetKey);
+  } else {
+    navigateTo(u.role === 'student' ? 'leaves' : 'dashboard');
+  }
 }
 
 function handleLogout() {
   STATE.currentUser = null;
+  STATE.pendingApproveLeaveKey = null;
+  clearApproveQueryParam();
   localStorage.removeItem('pr_kidjakan_session');
+  document.getElementById('qr-login-banner')?.classList.add('hidden');
   document.getElementById('app-view').classList.add('hidden');
   document.getElementById('login-view').classList.remove('hidden');
   lucide.createIcons();
@@ -867,6 +883,18 @@ function performRender() {
     probations: renderProbationsView
   };
   (renderers[STATE.currentPage] || renderDashboardView)();
+
+  // Live-refresh open QR / Approval modals & QR login banner when Firebase updates in real time
+  if (STATE.activeQrLeaveKey && document.getElementById('modal-leave-qr')?.open) {
+    renderLeaveQrModalContent(STATE.activeQrLeaveKey, false);
+  }
+  if (STATE.activeApproveLeaveKey && document.getElementById('modal-leave-approve')?.open) {
+    renderLeaveApproveModalContent(STATE.activeApproveLeaveKey);
+  }
+  if (STATE.pendingApproveLeaveKey && !STATE.currentUser) {
+    renderQrLoginBanner();
+  }
+
   (window.__lucideNow || lucide.createIcons)();
 }
 
@@ -1260,6 +1288,9 @@ function renderLeavesView() {
       <td class="text-right">
         ${isTeacher ? `
           <div class="inline-flex items-center gap-1">
+            <button type="button" onclick="openLeaveQrModal('${key}')" class="p-1.5 rounded-lg text-blue-700 hover:bg-blue-50" title="แสดง QR Code">
+              <i data-lucide="qr-code" class="w-4 h-4"></i>
+            </button>
             <button type="button" onclick="updateLeaveStatus('${key}', 'อนุมัติแล้ว')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold" title="อนุมัติ">
               อนุมัติ
             </button>
@@ -1270,7 +1301,13 @@ function renderLeavesView() {
               <i data-lucide="trash-2" class="w-4 h-4"></i>
             </button>
           </div>
-        ` : `<span class="text-xs text-slate-400">รอครูตรวจสอบ</span>`}
+        ` : `
+          <button type="button" onclick="openLeaveQrModal('${key}')"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-semibold transition">
+            <i data-lucide="qr-code" class="w-4 h-4"></i>
+            <span>QR Code ให้ครูสแกน</span>
+          </button>
+        `}
       </td>
     </tr>
   `).join('');
@@ -2201,18 +2238,20 @@ async function handleLeaveSubmit(e) {
   const st = Object.values(STATE.students).find(s => s.studentId === sid);
   const key = `l_${Date.now()}`;
 
+  const isTeacher = STATE.currentUser?.role === 'teacher';
   const leaveData = {
     studentId: sid,
     studentName: st ? st.name : sid,
     studentClass: st ? `${st.grade}/${st.room}` : '-',
+    studentAdvisor: st?.advisor || '',
     date: document.getElementById('leave-date').value,
     timeOut: document.getElementById('leave-time-out').value,
     timeIn: document.getElementById('leave-time-in').value,
     reason: document.getElementById('leave-reason').value.trim(),
     parentName: document.getElementById('leave-parent-name').value.trim(),
     parentPhone: document.getElementById('leave-parent-phone').value.trim(),
-    status: STATE.currentUser?.role === 'teacher' ? 'อนุมัติแล้ว' : 'รออนุมัติ',
-    approvedBy: STATE.currentUser?.role === 'teacher' ? STATE.currentUser.name : '-',
+    status: isTeacher ? 'อนุมัติแล้ว' : 'รออนุมัติ',
+    approvedBy: isTeacher ? STATE.currentUser.name : '-',
     createdAt: new Date().toISOString()
   };
 
@@ -2220,7 +2259,220 @@ async function handleLeaveSubmit(e) {
   await fbSet(`leaves/${key}`, leaveData);
   closeModal('modal-leave');
   renderAllViews();
-  showToast('บันทึกคำขออนุญาตออกนอกบริเวณโรงเรียนเรียบร้อยแล้ว', 'success');
+
+  if (!isTeacher) {
+    openLeaveQrModal(key);
+    showToast('สร้าง QR Code แล้ว! นำให้ครูที่ปรึกษาสแกนเพื่ออนุมัติได้เลย', 'success');
+  } else {
+    showToast('บันทึกคำขออนุญาตออกนอกบริเวณโรงเรียนเรียบร้อยแล้ว', 'success');
+  }
+}
+
+// --- QR Code Generation & Teacher Scan-to-Approve Flow ---
+
+function buildLeaveApprovalUrl(leaveKey) {
+  const cleanBase =
+    window.location.origin && window.location.origin !== 'null'
+      ? `${window.location.origin}${window.location.pathname}`
+      : window.location.href.split('?')[0].split('#')[0];
+  return `${cleanBase}?approveLeave=${encodeURIComponent(leaveKey)}`;
+}
+
+function clearApproveQueryParam() {
+  try {
+    if (window.location.search.includes('approveLeave=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('approveLeave');
+      window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // ignore on file:// if restricted
+  }
+}
+
+function renderQrCodeGraphic(containerEl, targetUrl) {
+  if (!containerEl) return;
+  try {
+    if (typeof qrcode === 'function') {
+      const qr = qrcode(0, 'M');
+      qr.addData(targetUrl);
+      qr.make();
+      containerEl.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+      return;
+    }
+  } catch (err) {
+    console.warn('Local QR SVG fallback to image API:', err);
+  }
+  const fallbackSrc = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data=${encodeURIComponent(targetUrl)}`;
+  containerEl.innerHTML = `<img src="${fallbackSrc}" alt="QR Code อนุมัติออกนอกโรงเรียน" class="w-52 h-52 rounded-lg" />`;
+}
+
+function openLeaveQrModal(key) {
+  if (!STATE.leaves[key]) {
+    showToast('ไม่พบข้อมูลคำขออนุญาตนี้', 'warning');
+    return;
+  }
+  STATE.activeQrLeaveKey = key;
+  renderLeaveQrModalContent(key, true);
+  openModal('modal-leave-qr');
+  lucide.createIcons();
+}
+
+function closeLeaveQrModal() {
+  STATE.activeQrLeaveKey = null;
+  closeModal('modal-leave-qr');
+}
+
+function renderLeaveQrModalContent(key, regenerateQr = true) {
+  const l = STATE.leaves[key];
+  const bannerEl = document.getElementById('leave-qr-status-banner');
+  const qrBoxEl = document.getElementById('leave-qr-box');
+  const detailsEl = document.getElementById('leave-qr-details');
+  if (!l || !bannerEl || !detailsEl) return;
+
+  const st = Object.values(STATE.students).find(s => String(s.studentId).trim() === String(l.studentId).trim());
+  const advisorText = l.studentAdvisor || st?.advisor || 'ครูที่ปรึกษา / ครูเวร';
+
+  if (l.status === 'อนุมัติแล้ว') {
+    bannerEl.className = 'p-3 rounded-2xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-sm font-bold flex items-center justify-center gap-2';
+    bannerEl.innerHTML = `<i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600 shrink-0"></i><span>อนุมัติแล้ว (โดย ${escapeHtml(l.approvedBy || 'ครู')})</span>`;
+  } else if (l.status === 'ไม่อนุมัติ') {
+    bannerEl.className = 'p-3 rounded-2xl border border-rose-300 bg-rose-50 text-rose-800 text-sm font-bold flex items-center justify-center gap-2';
+    bannerEl.innerHTML = `<i data-lucide="x-circle" class="w-5 h-5 text-rose-600 shrink-0"></i><span>ไม่อนุมัติ (โดย ${escapeHtml(l.approvedBy || 'ครู')})</span>`;
+  } else {
+    bannerEl.className = 'p-3 rounded-2xl border border-amber-300 bg-amber-50 text-amber-900 text-sm font-bold flex items-center justify-center gap-2';
+    bannerEl.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping shrink-0"></span><span>รอครูที่ปรึกษาสแกน QR เพื่ออนุมัติ</span>`;
+  }
+
+  if (regenerateQr && qrBoxEl) {
+    const approveUrl = buildLeaveApprovalUrl(key);
+    renderQrCodeGraphic(qrBoxEl, approveUrl);
+  }
+
+  detailsEl.innerHTML = `
+    <div class="flex justify-between gap-2"><span class="text-slate-500">นักเรียน:</span><span class="font-bold text-slate-900 text-right">${escapeHtml(l.studentName)} (${escapeHtml(l.studentClass || '-')})</span></div>
+    <div class="flex justify-between gap-2"><span class="text-slate-500">รหัสประจำตัว:</span><span class="font-mono font-semibold text-blue-900">${escapeHtml(l.studentId)}</span></div>
+    <div class="flex justify-between gap-2"><span class="text-slate-500">ครูที่ปรึกษา:</span><span class="font-medium text-slate-800 text-right">${escapeHtml(advisorText)}</span></div>
+    <div class="flex justify-between gap-2"><span class="text-slate-500">วันที่ / เวลาออก:</span><span class="font-semibold text-slate-900">${escapeHtml(l.date)} • ${escapeHtml(l.timeOut)}${l.timeIn ? ` - ${escapeHtml(l.timeIn)}` : ''} น.</span></div>
+    <div class="pt-1 border-t border-slate-200/80"><span class="text-slate-500">เหตุผล:</span> <span class="font-medium text-slate-900">${escapeHtml(l.reason)}</span></div>
+    <div><span class="text-slate-500">ผู้ปกครอง:</span> <span class="font-medium text-slate-800">${escapeHtml(l.parentName)} (${escapeHtml(l.parentPhone)})</span></div>
+  `;
+}
+
+async function copyLeaveQrLink() {
+  if (!STATE.activeQrLeaveKey) return;
+  const url = buildLeaveApprovalUrl(STATE.activeQrLeaveKey);
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('คัดลอกลิงก์สำหรับส่งให้ครูอนุมัติแล้ว', 'success');
+  } catch {
+    showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาให้ครูสแกน QR Code', 'warning');
+  }
+}
+
+function renderQrLoginBanner() {
+  const banner = document.getElementById('qr-login-banner');
+  const detail = document.getElementById('qr-login-banner-detail');
+  if (!banner || !detail) return;
+
+  const key = STATE.pendingApproveLeaveKey;
+  if (!key) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const l = STATE.leaves[key];
+  banner.classList.remove('hidden');
+  if (l) {
+    detail.innerHTML = `คำขอของ <strong>${escapeHtml(l.studentName)} (${escapeHtml(l.studentClass || '-')})</strong> • วันที่ ${escapeHtml(l.date)} เวลา ${escapeHtml(l.timeOut)} น.<br/>เหตุผล: <strong>${escapeHtml(l.reason)}</strong>`;
+  } else {
+    detail.textContent = 'กำลังโหลดรายละเอียดคำขออนุญาตของนักเรียน...';
+  }
+  lucide.createIcons();
+}
+
+function openLeaveApproveModal(key) {
+  const l = STATE.leaves[key];
+  if (!l) {
+    showToast('ไม่พบรายการคำขออนุญาตนี้ หรือรายการถูกลบไปแล้ว', 'warning');
+    return;
+  }
+  STATE.activeApproveLeaveKey = key;
+  renderLeaveApproveModalContent(key);
+  openModal('modal-leave-approve');
+  lucide.createIcons();
+}
+
+function closeLeaveApproveModal() {
+  STATE.activeApproveLeaveKey = null;
+  closeModal('modal-leave-approve');
+}
+
+function renderLeaveApproveModalContent(key) {
+  const l = STATE.leaves[key];
+  const bodyEl = document.getElementById('leave-approve-body');
+  const actionsEl = document.getElementById('leave-approve-actions');
+  if (!l || !bodyEl || !actionsEl) return;
+
+  const st = Object.values(STATE.students).find(s => String(s.studentId).trim() === String(l.studentId).trim());
+  const advisorText = l.studentAdvisor || st?.advisor || '-';
+  const cleanPhone = String(l.parentPhone || '').replace(/[^0-9+]/g, '');
+
+  bodyEl.innerHTML = `
+    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-sm">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
+        <div>
+          <div class="text-base font-bold text-slate-900">${escapeHtml(l.studentName)}</div>
+          <div class="text-xs text-slate-500">รหัสประจำตัว ${escapeHtml(l.studentId)} • ชั้น ${escapeHtml(l.studentClass || '-')}</div>
+        </div>
+        <span class="badge ${getLeaveBadgeClass(l.status)}">${escapeHtml(l.status)}</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+        <div><span class="text-slate-500">วันที่ขออนุญาต:</span> <strong class="text-slate-900">${escapeHtml(l.date)}</strong></div>
+        <div><span class="text-slate-500">เวลาออก-กลับ:</span> <strong class="text-slate-900">${escapeHtml(l.timeOut)}${l.timeIn ? ` - ${escapeHtml(l.timeIn)}` : ''} น.</strong></div>
+        <div class="sm:col-span-2"><span class="text-slate-500">ครูที่ปรึกษา:</span> <strong class="text-slate-800">${escapeHtml(advisorText)}</strong></div>
+      </div>
+      <div class="p-3 rounded-xl bg-white border border-slate-200/80 text-xs space-y-1">
+        <div class="text-slate-500 font-semibold">เหตุผล / สถานที่ที่จะไป:</div>
+        <div class="text-sm font-semibold text-slate-900">${escapeHtml(l.reason)}</div>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1 text-xs">
+        <div>
+          <span class="text-slate-500">ผู้ปกครองที่รับรอง:</span>
+          <strong class="text-slate-900">${escapeHtml(l.parentName)} (${escapeHtml(l.parentPhone)})</strong>
+        </div>
+        ${cleanPhone ? `
+          <a href="tel:${escapeHtml(cleanPhone)}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold shrink-0">
+            <i data-lucide="phone" class="w-3.5 h-3.5"></i>
+            <span>โทรหาผู้ปกครอง</span>
+          </a>
+        ` : ''}
+      </div>
+      ${l.approvedBy && l.approvedBy !== '-' ? `
+        <div class="text-xs text-emerald-700 font-medium pt-1 border-t border-slate-200/70">
+          ✓ ดำเนินการล่าสุดโดย: ${escapeHtml(l.approvedBy)}
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+  actionsEl.innerHTML = `
+    <button type="button" onclick="approveLeaveFromQrModal('${key}', 'ไม่อนุมัติ')"
+      class="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-sm flex items-center justify-center gap-1.5 shadow-xs">
+      <i data-lucide="x-circle" class="w-4 h-4"></i>
+      <span>ไม่อนุมัติ</span>
+    </button>
+    <button type="button" onclick="approveLeaveFromQrModal('${key}', 'อนุมัติแล้ว')"
+      class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20">
+      <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+      <span>อนุมัติให้ออกนอกโรงเรียน</span>
+    </button>
+  `;
+}
+
+async function approveLeaveFromQrModal(key, status) {
+  await updateLeaveStatus(key, status);
+  closeLeaveApproveModal();
 }
 
 async function updateLeaveStatus(key, status) {
@@ -2591,6 +2843,17 @@ async function initApp() {
     });
   });
 
+  // Check if opened via QR Code scan (?approveLeave=l_...)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const approveKey = params.get('approveLeave');
+    if (approveKey) {
+      STATE.pendingApproveLeaveKey = approveKey.trim();
+    }
+  } catch {
+    // ignore URL parse issues
+  }
+
   // Restore session if present
   const savedSession = localStorage.getItem('pr_kidjakan_session');
   await loadAllData();
@@ -2601,13 +2864,30 @@ async function initApp() {
     const remoteData = await fbGet('');
     if (remoteData && typeof remoteData === 'object') applyRemoteRootSnapshot(remoteData);
   });
+
+  let parsedSession = null;
   if (savedSession) {
     try {
-      STATE.currentUser = JSON.parse(savedSession);
-      enterAppShell();
+      parsedSession = JSON.parse(savedSession);
     } catch {
       localStorage.removeItem('pr_kidjakan_session');
     }
+  }
+
+  if (STATE.pendingApproveLeaveKey) {
+    if (parsedSession && parsedSession.role === 'teacher') {
+      // Teacher already logged in on their phone -> enter and pop open approval modal immediately
+      STATE.currentUser = parsedSession;
+      enterAppShell();
+    } else {
+      // Force Teacher Login screen with QR request summary so advisor teacher can log in & approve
+      STATE.currentUser = null;
+      switchLoginRole('teacher');
+      renderQrLoginBanner();
+    }
+  } else if (parsedSession) {
+    STATE.currentUser = parsedSession;
+    enterAppShell();
   }
 }
 
