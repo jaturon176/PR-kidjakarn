@@ -791,8 +791,12 @@ function updatePageHeader(page) {
     },
     teachers: {
       title: 'ฐานข้อมูลครูและบุคลากร',
-      sub: 'จัดการรายชื่อครูผู้รับผิดชอบงานกิจการนักเรียนและรหัสบัตรประชาชนสำหรับเข้าสู่ระบบ',
+      sub: 'จัดการรายชื่อครูผู้รับผิดชอบงานกิจการนักเรียน นำเข้าไฟล์ CSV และรหัสบัตรประชาชนสำหรับเข้าสู่ระบบ',
       actions: isTeacher ? `
+        <button type="button" onclick="openTeacherCSVImportModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>นำเข้าไฟล์ CSV</span>
+        </button>
         <button type="button" onclick="openTeacherModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
           <i data-lucide="user-plus" class="w-4 h-4"></i>
           <span>เพิ่มข้อมูลครู</span>
@@ -1189,10 +1193,13 @@ function renderTeachersView() {
     return (
       !search ||
       String(t.name).toLowerCase().includes(search) ||
+      String(t.citizenId || '').toLowerCase().includes(search) ||
       String(t.position || '').toLowerCase().includes(search) ||
       String(t.department || '').toLowerCase().includes(search)
     );
   });
+
+  entries.sort(([, a], [, b]) => thCollator.compare(String(a.name || ''), String(b.name || '')));
 
   const tbody = document.getElementById('teachers-table-body');
   if (entries.length === 0) {
@@ -1226,7 +1233,7 @@ function renderTeachersView() {
         </td>
       </tr>
     `;
-  }).join('');
+  }).join('') + `<tr><td colspan="6" class="table-footer">แสดงทั้งหมด ${entries.length} ท่าน</td></tr>`;
   lucide.createIcons();
 }
 
@@ -2208,6 +2215,348 @@ async function deleteTeacher(key) {
   await fbDelete(`teachers/${key}`);
   renderAllViews();
   showToast('ลบข้อมูลครูเรียบร้อยแล้ว', 'info');
+}
+
+// --- CSV Bulk Import for Teachers ---
+let teacherCsvBatchFiles = [];
+let parsedCSVTeachers = [];
+
+function openTeacherCSVImportModal() {
+  clearTeacherCSVQueue();
+  openModal('modal-teacher-csv-import');
+  lucide.createIcons();
+}
+
+function clearTeacherCSVQueue() {
+  teacherCsvBatchFiles = [];
+  parsedCSVTeachers = [];
+  const fileInput = document.getElementById('teacher-csv-file-input');
+  if (fileInput) fileInput.value = '';
+  const nameEl = document.getElementById('teacher-csv-file-name');
+  if (nameEl) nameEl.textContent = 'คลิกเพื่อเลือกไฟล์ .CSV รายชื่อครูจากคอมพิวเตอร์';
+  document.getElementById('teacher-csv-warning')?.classList.add('hidden');
+  document.getElementById('teacher-csv-preview-section')?.classList.add('hidden');
+  const confirmBtn = document.getElementById('teacher-csv-confirm-btn');
+  if (confirmBtn) confirmBtn.disabled = true;
+}
+
+async function handleTeacherCSVFileSelect(event) {
+  const files = Array.from(event.target.files || []);
+  if (files.length === 0) return;
+
+  for (const file of files) {
+    const buffer = await file.arrayBuffer();
+    const existingIdx = teacherCsvBatchFiles.findIndex(f => f.name === file.name);
+    if (existingIdx >= 0) {
+      teacherCsvBatchFiles[existingIdx] = { name: file.name, buffer };
+    } else {
+      teacherCsvBatchFiles.push({ name: file.name, buffer });
+    }
+  }
+
+  event.target.value = '';
+  document.getElementById('teacher-csv-file-name').textContent =
+    teacherCsvBatchFiles.length === 1
+      ? `ไฟล์ที่เลือก: ${teacherCsvBatchFiles[0].name}`
+      : `เลือกแล้ว ${teacherCsvBatchFiles.length} ไฟล์`;
+  reparseSelectedTeacherCSV();
+}
+
+function findAdvisorClassroomsForTeacher(teacherName) {
+  const cleanCore = String(teacherName || '')
+    .replace(/^(ว่าที่\s*ร\.?ต\.?\s*(หญิง)?|ดร\.|ผอ\.|นางสาว|น\.ส\.|นาง|นาย|ครู)\s*/i, '')
+    .trim();
+  if (!cleanCore || cleanCore.length < 3) return '';
+
+  const matchedRooms = new Set();
+  Object.values(STATE.students).forEach(s => {
+    if (s && s.advisor && String(s.advisor).includes(cleanCore)) {
+      if (s.grade && s.room) matchedRooms.add(`${s.grade}/${s.room}`);
+    }
+  });
+  if (matchedRooms.size === 0) return '';
+  const sorted = Array.from(matchedRooms).sort((a, b) => thCollator.compare(a, b));
+  return `ที่ปรึกษา ${sorted.join(', ')}`;
+}
+
+function parseSingleTeacherCSVText(text, defaultPosition) {
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0);
+
+  if (lines.length === 0) return { rows: [], scientificCount: 0, invalidCount: 0 };
+
+  let idxPos = -1;
+  let idxDept = -1;
+  let idxPhone = -1;
+
+  const updateOptionalHeaderIndices = cols => {
+    cols.forEach((col, idx) => {
+      const c = col.replace(/\s+/g, '');
+      if (/ตำแหน่ง|หน้าที่|position|role/i.test(c)) idxPos = idx;
+      else if (/กลุ่มสาระ|ที่ปรึกษา|แผนก|department/i.test(c)) idxDept = idx;
+      else if (/เบอร์|โทร|phone|tel/i.test(c)) idxPhone = idx;
+    });
+  };
+
+  const rows = [];
+  let scientificCount = 0;
+  let invalidCount = 0;
+
+  for (let r = 0; r < lines.length; r++) {
+    const rawCols = parseCSVLine(lines[r]);
+    const cols = rawCols.map(c => String(c || '').replace(/^['"]+|['"]+$/g, '').trim());
+    if (cols.length < 2) continue;
+
+    // Detect if this row contains a 13-digit citizen ID anywhere
+    let cidIdx = -1;
+    let cidVal = '';
+    let hasScientific = false;
+
+    for (let i = 0; i < cols.length; i++) {
+      const digitsOnly = cols[i].replace(/[\s-]/g, '');
+      if (/^\d{13}$/.test(digitsOnly)) {
+        cidIdx = i;
+        cidVal = digitsOnly;
+        break;
+      }
+      if (/^\d{12}$/.test(digitsOnly)) {
+        cidIdx = i;
+        cidVal = '0' + digitsOnly;
+        break;
+      }
+      if (/^\d+(\.\d+)?E\+\d+$/i.test(digitsOnly)) {
+        hasScientific = true;
+      }
+    }
+
+    // Header detection: if no 13-digit ID in row and contains header keywords
+    const looksLikeHeader =
+      cidIdx === -1 &&
+      cols.some(c => /รหัสบัตร|เลขบัตร|บัตรประชาชน|ชื่อ-นามสกุล|ชื่อ-สกุล|citizen|teacher|name/i.test(c.replace(/\s+/g, '')));
+
+    if (looksLikeHeader) {
+      updateOptionalHeaderIndices(cols);
+      continue;
+    }
+
+    if (hasScientific && cidIdx === -1) {
+      scientificCount++;
+      continue;
+    }
+
+    if (cidIdx === -1) {
+      if (cols.some(Boolean)) invalidCount++;
+      continue;
+    }
+
+    // Find teacher name: first non-ID cell containing Thai or English letters (ignoring pure row numbers or phone numbers)
+    let nameIdx = -1;
+    let nameVal = '';
+    for (let i = 0; i < cols.length; i++) {
+      if (i === cidIdx || i === idxPos || i === idxDept || i === idxPhone) continue;
+      const val = cols[i];
+      if (!val) continue;
+      if (/^\d+$/.test(val)) continue; // skip sequence number column like 1, 2, 3
+      if (/^0\d{8,9}$/.test(val.replace(/[\s-]/g, ''))) continue; // skip phone column
+      if (/[ก-๙a-zA-Z]/.test(val)) {
+        nameIdx = i;
+        nameVal = val;
+        break;
+      }
+    }
+
+    if (!nameVal) {
+      invalidCount++;
+      continue;
+    }
+
+    // Extract optional position, department, phone from remaining columns
+    let posVal = idxPos >= 0 && idxPos !== cidIdx && idxPos !== nameIdx ? cols[idxPos] || '' : '';
+    let deptVal = idxDept >= 0 && idxDept !== cidIdx && idxDept !== nameIdx ? cols[idxDept] || '' : '';
+    let phoneVal = idxPhone >= 0 && idxPhone !== cidIdx && idxPhone !== nameIdx ? cols[idxPhone] || '' : '';
+
+    if (idxPos === -1 && idxDept === -1 && idxPhone === -1) {
+      const extras = cols.filter((val, i) => i !== cidIdx && i !== nameIdx && val && !/^\d{1,3}$/.test(val));
+      extras.forEach(ext => {
+        const cleanDigits = ext.replace(/[\s-]/g, '');
+        if (!phoneVal && /^0\d{8,9}$/.test(cleanDigits)) {
+          phoneVal = ext;
+        } else if (!posVal) {
+          posVal = ext;
+        } else if (!deptVal) {
+          deptVal = ext;
+        }
+      });
+    }
+
+    const finalPos = posVal || defaultPosition || 'ครู';
+    const autoAdvisor = !deptVal ? findAdvisorClassroomsForTeacher(nameVal) : '';
+    const finalDept = deptVal || autoAdvisor || '-';
+    const finalPhone = phoneVal || '-';
+
+    rows.push({
+      citizenId: cidVal,
+      name: nameVal,
+      position: finalPos,
+      department: finalDept,
+      phone: finalPhone
+    });
+  }
+
+  return { rows, scientificCount, invalidCount };
+}
+
+function reparseSelectedTeacherCSV() {
+  if (teacherCsvBatchFiles.length === 0) return;
+  const encodingMode = document.getElementById('teacher-csv-encoding-select')?.value || 'auto';
+  const defaultPos = (document.getElementById('teacher-csv-default-pos')?.value || 'ครู').trim() || 'ครู';
+
+  const combined = [];
+  let totalScientific = 0;
+  let totalInvalid = 0;
+
+  teacherCsvBatchFiles.forEach(f => {
+    const text = decodeCSVBuffer(f.buffer, encodingMode);
+    const { rows, scientificCount, invalidCount } = parseSingleTeacherCSVText(text, defaultPos);
+    combined.push(...rows);
+    totalScientific += scientificCount;
+    totalInvalid += invalidCount;
+  });
+
+  parsedCSVTeachers = combined;
+
+  const warnEl = document.getElementById('teacher-csv-warning');
+  if (warnEl) {
+    const msgs = [];
+    if (totalScientific > 0) {
+      msgs.push(`⚠️ พบเลขบัตรประชาชนที่ถูก Excel ย่อเป็นเลขยกกำลัง (เช่น 1.32E+12) จำนวน ${totalScientific} แถว — กรุณาจัดรูปแบบคอลัมน์เลขบัตรใน Excel เป็น "ข้อความ (Text)" ก่อนบันทึกเป็น CSV`);
+    }
+    if (totalInvalid > 0) {
+      msgs.push(`ℹ️ ข้ามแถวที่ไม่มีเลขบัตรประชาชน 13 หลัก หรือไม่มีชื่อครู จำนวน ${totalInvalid} แถว`);
+    }
+    if (msgs.length > 0) {
+      warnEl.innerHTML = msgs.join('<br/>');
+      warnEl.classList.remove('hidden');
+    } else {
+      warnEl.classList.add('hidden');
+    }
+  }
+
+  renderTeacherCSVPreview();
+}
+
+function renderTeacherCSVPreview() {
+  const section = document.getElementById('teacher-csv-preview-section');
+  const countEl = document.getElementById('teacher-csv-preview-count');
+  const tbody = document.getElementById('teacher-csv-preview-tbody');
+  const confirmBtn = document.getElementById('teacher-csv-confirm-btn');
+
+  if (parsedCSVTeachers.length === 0) {
+    section?.classList.add('hidden');
+    if (confirmBtn) confirmBtn.disabled = true;
+    showToast('ไม่พบข้อมูลครูที่มีเลขบัตรประชาชน 13 หลักในไฟล์ CSV', 'warning');
+    return;
+  }
+
+  section.classList.remove('hidden');
+  confirmBtn.disabled = false;
+  countEl.textContent = `พบข้อมูลครูพร้อมนำเข้าทั้งหมด ${parsedCSVTeachers.length} ท่าน`;
+
+  tbody.innerHTML = parsedCSVTeachers.slice(0, 150).map((t, idx) => `
+    <tr>
+      <td class="text-center text-slate-500 font-semibold">${idx + 1}</td>
+      <td class="font-semibold text-slate-900">${escapeHtml(t.name)}</td>
+      <td><span class="font-mono font-bold text-blue-900">${escapeHtml(t.citizenId)}</span></td>
+      <td><span class="badge badge-info">${escapeHtml(t.position)}</span></td>
+      <td class="text-slate-600">${escapeHtml(t.department)}</td>
+      <td class="text-slate-600">${escapeHtml(t.phone)}</td>
+    </tr>
+  `).join('');
+
+  lucide.createIcons();
+}
+
+async function confirmTeacherCSVImport() {
+  if (parsedCSVTeachers.length === 0) return;
+
+  const btn = document.getElementById('teacher-csv-confirm-btn');
+  const overwrite = document.getElementById('teacher-csv-overwrite')?.checked ?? true;
+  btn.disabled = true;
+  btn.innerHTML = '<span>กำลังบันทึกข้อมูลครูขึ้น Firebase...</span>';
+
+  const existingByCid = {};
+  Object.entries(STATE.teachers).forEach(([k, t]) => {
+    if (t && t.citizenId) {
+      existingByCid[String(t.citizenId).trim()] = k;
+    }
+  });
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  const nowIso = new Date().toISOString();
+
+  parsedCSVTeachers.forEach(item => {
+    const cid = String(item.citizenId).trim();
+    if (!/^\d{13}$/.test(cid)) return;
+
+    const existingKey = existingByCid[cid];
+    if (existingKey) {
+      if (overwrite) {
+        const prev = STATE.teachers[existingKey];
+        STATE.teachers[existingKey] = {
+          ...prev,
+          citizenId: cid,
+          name: item.name || prev.name,
+          position: item.position || prev.position || 'ครู',
+          department: item.department && item.department !== '-' ? item.department : (prev.department || '-'),
+          phone: item.phone && item.phone !== '-' ? item.phone : (prev.phone || '-')
+        };
+        updatedCount++;
+      }
+    } else {
+      const newKey = `t_${cid}`;
+      STATE.teachers[newKey] = {
+        citizenId: cid,
+        name: item.name,
+        position: item.position || 'ครู',
+        department: item.department || '-',
+        phone: item.phone || '-',
+        createdAt: nowIso
+      };
+      existingByCid[cid] = newKey;
+      addedCount++;
+    }
+  });
+
+  await fbPatch('teachers', STATE.teachers);
+
+  btn.disabled = false;
+  btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>ยืนยันนำเข้าข้อมูลครู</span>';
+  closeModal('modal-teacher-csv-import');
+  renderAllViews();
+  showToast(`นำเข้าข้อมูลครูสำเร็จ! (เพิ่มใหม่ ${addedCount} ท่าน, อัปเดต ${updatedCount} ท่าน)`, 'success');
+}
+
+function downloadSampleTeacherCSV() {
+  const sampleRows = [
+    ['รหัสบัตรประชาชน', 'ชื่อ-นามสกุล', 'ตำแหน่ง', 'กลุ่มสาระ / ที่ปรึกษา', 'เบอร์โทรศัพท์'],
+    ['3321000514864', 'นายมนัด เทศทอง', 'ครู', '', ''],
+    ['3310100098632', 'นางสาวธนัชพร จะเมาะดี', 'ครู', '', ''],
+    ['1320500185382', 'นายบรรจง ทองกระจาย', 'ครู', 'ที่ปรึกษา ม.1/1', '']
+  ];
+  const csvContent = '\uFEFF' + sampleRows.map(r => r.join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ตัวอย่างไฟล์นำเข้าข้อมูลครู_พนมดงรักวิทยา.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 // --- Leave Permission CRUD ---
