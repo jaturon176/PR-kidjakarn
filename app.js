@@ -3,6 +3,25 @@
  * Firebase Realtime Database + Cloudinary Image Upload
  */
 
+// Batch Lucide icon replacement: many render calls -> a single DOM scan per frame
+try {
+  if (typeof lucide !== 'undefined' && lucide.createIcons) {
+    const _lucideCreateNow = lucide.createIcons.bind(lucide);
+    let _lucideRaf = 0;
+    window.__lucideNow = _lucideCreateNow;
+    lucide.createIcons = opts => {
+      if (opts) return _lucideCreateNow(opts);
+      if (_lucideRaf) return;
+      _lucideRaf = requestAnimationFrame(() => {
+        _lucideRaf = 0;
+        _lucideCreateNow();
+      });
+    };
+  }
+} catch (e) {
+  console.warn('Lucide batching disabled:', e);
+}
+
 const CONFIG = {
   FIREBASE_DB_URL: 'https://pr-kidjakan-default-rtdb.asia-southeast1.firebasedatabase.app',
   CLOUDINARY_CLOUD_NAME: 'nxv6k2n2',
@@ -276,7 +295,16 @@ async function fbDelete(path) {
   }
 }
 
+// Debounced: avoids stringifying the whole database on every single change
+let cacheSaveTimer = 0;
 function saveLocalCache() {
+  clearTimeout(cacheSaveTimer);
+  cacheSaveTimer = setTimeout(flushLocalCache, 300);
+}
+window.addEventListener('pagehide', () => flushLocalCache());
+
+function flushLocalCache() {
+  clearTimeout(cacheSaveTimer);
   const payload = {
     teachers: STATE.teachers,
     students: STATE.students,
@@ -318,6 +346,7 @@ function applyRemoteRootSnapshot(data) {
   const nextHash = computeStateSignature(nextObj);
   if (nextHash === lastDataHash) return; // No change, avoid unnecessary DOM re-render
 
+  lastDataHash = nextHash;
   STATE.teachers = nextObj.teachers;
   STATE.students = nextObj.students;
   STATE.leaves = nextObj.leaves;
@@ -417,11 +446,12 @@ function startRealtimeSync() {
   if (!realtimePollTimer) {
     realtimePollTimer = setInterval(async () => {
       // Do not interrupt if a modal dialog is currently being typed in? Actually rendering tables doesn't touch modals!
+      if (document.hidden) return; // pause polling while the tab is in the background
       const remoteData = await fbGet('');
       if (remoteData && typeof remoteData === 'object') {
         applyRemoteRootSnapshot(remoteData);
       }
-    }, 4000);
+    }, 20000); // safety net only - SSE already pushes changes instantly
   }
 
   // 3. Instant same-browser multi-window sync via storage event
@@ -439,6 +469,7 @@ function startRealtimeSync() {
 
 async function loadAllData() {
   const data = await fbGet('');
+  if (data !== undefined) DATA_LOADED = true;
   const localCache = getLocalCache();
 
   if (data === null) {
@@ -552,7 +583,8 @@ async function handleLoginSubmit(e) {
   submitBtn.disabled = true;
   submitBtn.innerHTML = '<span>กำลังตรวจสอบข้อมูล...</span>';
 
-  await loadAllData();
+  // Data is already live (loaded at startup + kept fresh by realtime sync) -> log in instantly
+  if (!DATA_LOADED) await loadAllData();
 
   if (role === 'teacher') {
     const teacherEntry = Object.entries(STATE.teachers).find(
@@ -688,7 +720,7 @@ function navigateTo(page) {
   document.getElementById('sidebar-backdrop').classList.add('hidden');
 
   updatePageHeader(page);
-  renderAllViews();
+  renderNow();
 }
 
 function updatePageHeader(page) {
@@ -778,14 +810,87 @@ function updatePageHeader(page) {
 
 // ================= RENDER VIEWS =================
 
+// ================= PERFORMANCE HELPERS (smooth rendering) =================
+
+const thCollator = new Intl.Collator('th'); // far faster than localeCompare(..., 'th') in sorts
+let DATA_LOADED = false;
+let renderRafId = 0;
+
+const STUDENT_PAGE_SIZE = 50;
+let studentVisibleLimit = STUDENT_PAGE_SIZE;
+let studentFilterSig = '';
+
+function updateNavBadge() {
+  const badge = document.getElementById('nav-leave-badge');
+  if (!badge) return;
+  const pending = Object.values(STATE.leaves).filter(l => l.status === 'รออนุมัติ').length;
+  if (pending > 0) {
+    badge.textContent = pending;
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+
+// Only the page the user is looking at is rendered (hidden pages cost nothing)
+function performRender() {
+  renderRafId = 0;
+  updateNavBadge();
+  const renderers = {
+    dashboard: renderDashboardView,
+    students: renderStudentsView,
+    teachers: renderTeachersView,
+    leaves: renderLeavesView,
+    behaviors: renderBehaviorsView,
+    probations: renderProbationsView
+  };
+  (renderers[STATE.currentPage] || renderDashboardView)();
+  (window.__lucideNow || lucide.createIcons)();
+}
+
+// Coalesces many data changes (realtime events, CRUD, polling) into ONE render per frame
 function renderAllViews() {
-  renderDashboardView();
-  renderStudentsView();
-  renderTeachersView();
-  renderLeavesView();
-  renderBehaviorsView();
-  renderProbationsView();
-  lucide.createIcons();
+  if (renderRafId) return;
+  renderRafId = requestAnimationFrame(performRender);
+}
+
+// Immediate render (page switching) so the user never sees an empty view
+function renderNow() {
+  if (renderRafId) {
+    cancelAnimationFrame(renderRafId);
+    renderRafId = 0;
+  }
+  performRender();
+}
+
+let debouncedRenderTimer = 0;
+function debouncedRender() {
+  clearTimeout(debouncedRenderTimer);
+  debouncedRenderTimer = setTimeout(renderNow, 180);
+}
+
+// Cloudinary on-the-fly optimisation: small, auto-format thumbnails instead of full photos
+function thumbUrl(url, width = 640) {
+  const u = String(url || '');
+  if (u.includes('res.cloudinary.com') && u.includes('/upload/') && !u.includes('/upload/f_auto')) {
+    return u.replace('/upload/', `/upload/f_auto,q_auto,w_${width}/`);
+  }
+  return u;
+}
+
+function buildStudentFooter(shown, total) {
+  if (total <= STUDENT_PAGE_SIZE) {
+    return `<tr><td colspan="9" class="table-footer">แสดงทั้งหมด ${total} คน</td></tr>`;
+  }
+  const more = shown < total
+    ? `<button type="button" onclick="showMoreStudents()" class="load-more-btn">แสดงเพิ่มอีก ${Math.min(STUDENT_PAGE_SIZE, total - shown)} คน</button>`
+    : '';
+  return `<tr><td colspan="9" class="table-footer"><span>แสดง ${shown} จาก ${total} คน</span>${more}</td></tr>`;
+}
+
+function showMoreStudents() {
+  studentVisibleLimit += STUDENT_PAGE_SIZE;
+  renderNow();
 }
 
 function renderDashboardView() {
@@ -892,7 +997,7 @@ function renderDashboardView() {
         <div>
           ${b.imageUrl ? `
             <div class="h-40 bg-slate-900 relative group cursor-pointer overflow-hidden" onclick="openImageLightbox('${escapeHtml(b.imageUrl)}', '${escapeHtml(b.studentName)} - ${escapeHtml(b.category)}')">
-              <img src="${escapeHtml(b.imageUrl)}" alt="หลักฐาน" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+              <img loading="lazy" decoding="async" src="${escapeHtml(thumbUrl(b.imageUrl, 640))}" alt="หลักฐาน" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
               <span class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold">ดูรูปขยาย</span>
             </div>
           ` : `
@@ -960,11 +1065,11 @@ function renderStudentsView() {
   entries.sort(([, a], [, b]) => {
     const classA = `${a.grade || ''}/${a.room || ''}`;
     const classB = `${b.grade || ''}/${b.room || ''}`;
-    if (classA !== classB) return classA.localeCompare(classB, 'th');
+    if (classA !== classB) return thCollator.compare(classA, classB);
     const numA = Number(a.number || 9999);
     const numB = Number(b.number || 9999);
     if (numA !== numB) return numA - numB;
-    return String(a.studentId || '').localeCompare(String(b.studentId || ''));
+    return thCollator.compare(String(a.studentId || ''), String(b.studentId || ''));
   });
 
   const tbody = document.getElementById('students-table-body');
@@ -973,7 +1078,15 @@ function renderStudentsView() {
     return;
   }
 
-  tbody.innerHTML = entries.map(([key, s]) => {
+  const filterSig = `${search}|${gradeFilter}|${activeRoomFilter}`;
+  if (filterSig !== studentFilterSig) {
+    studentFilterSig = filterSig;
+    studentVisibleLimit = STUDENT_PAGE_SIZE;
+  }
+  const totalEntries = entries.length;
+  const visibleEntries = entries.slice(0, studentVisibleLimit);
+
+  tbody.innerHTML = visibleEntries.map(([key, s]) => {
     const score = Number(s.score ?? 100);
     const scoreColor = score >= 80 ? 'text-emerald-600' : score >= 60 ? 'text-amber-600' : 'text-rose-600';
     const statusBadge =
@@ -1013,7 +1126,7 @@ function renderStudentsView() {
         </td>
       </tr>
     `;
-  }).join('');
+  }).join('') + buildStudentFooter(visibleEntries.length, totalEntries);
   lucide.createIcons();
 }
 
@@ -1185,7 +1298,7 @@ function renderBehaviorsView() {
             <div class="sm:col-span-5">
               <div class="h-36 sm:h-full min-h-[9rem] rounded-xl overflow-hidden bg-slate-900 relative group cursor-pointer border border-slate-200"
                 onclick="openImageLightbox('${escapeHtml(b.imageUrl)}', '${escapeHtml(b.studentName)} - ${escapeHtml(b.category)}')">
-                <img src="${escapeHtml(b.imageUrl)}" alt="หลักฐานการกระทำผิด" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                <img loading="lazy" decoding="async" src="${escapeHtml(thumbUrl(b.imageUrl, 640))}" alt="หลักฐานการกระทำผิด" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
                 <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent flex items-end p-2.5">
                   <span class="text-[11px] text-white font-semibold flex items-center gap-1">
                     <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i> คลิกดูรูปหลักฐาน
@@ -1310,11 +1423,11 @@ function getSortedStudentsList() {
   return Object.values(STATE.students).sort((a, b) => {
     const classA = `${a.grade || ''}/${a.room || ''}`;
     const classB = `${b.grade || ''}/${b.room || ''}`;
-    if (classA !== classB) return classA.localeCompare(classB, 'th');
+    if (classA !== classB) return thCollator.compare(classA, classB);
     const numA = Number(a.number || 9999);
     const numB = Number(b.number || 9999);
     if (numA !== numB) return numA - numB;
-    return String(a.studentId || '').localeCompare(String(b.studentId || ''));
+    return thCollator.compare(String(a.studentId || ''), String(b.studentId || ''));
   });
 }
 
@@ -2388,18 +2501,19 @@ function escapeHtml(str) {
 
 function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
+  if (!container) return;
+  const icons = { success: 'check-circle-2', warning: 'alert-triangle', danger: 'x-circle', info: 'info' };
   const toast = document.createElement('div');
-  const colorMap = {
-    success: 'bg-emerald-600 text-white',
-    warning: 'bg-amber-500 text-white',
-    danger: 'bg-rose-600 text-white',
-    info: 'bg-slate-900 text-white'
-  };
-  toast.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-lg text-sm font-medium flex items-center justify-between gap-3 animate-fade ${colorMap[type] || colorMap.info}`;
-  toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+  toast.className = `toast toast-${icons[type] ? type : 'info'}`;
+  toast.setAttribute('role', type === 'danger' || type === 'warning' ? 'alert' : 'status');
+  toast.innerHTML = `<i data-lucide="${icons[type] || icons.info}" class="w-5 h-5 shrink-0"></i><span>${escapeHtml(message)}</span>`;
   container.appendChild(toast);
+  lucide.createIcons();
+  while (container.children.length > 4) container.firstElementChild.remove();
   setTimeout(() => {
-    toast.remove();
+    toast.classList.add('toast-out');
+    toast.addEventListener('animationend', () => toast.remove(), { once: true });
+    setTimeout(() => toast.remove(), 800);
   }, 3500);
 }
 
@@ -2449,6 +2563,12 @@ async function initApp() {
   const savedSession = localStorage.getItem('pr_kidjakan_session');
   await loadAllData();
   startRealtimeSync();
+  // Refresh immediately when the user returns to the tab
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) return;
+    const remoteData = await fbGet('');
+    if (remoteData && typeof remoteData === 'object') applyRemoteRootSnapshot(remoteData);
+  });
   if (savedSession) {
     try {
       STATE.currentUser = JSON.parse(savedSession);

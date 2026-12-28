@@ -12,13 +12,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <meta name="theme-color" content="#1e3a8a" />
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <!-- Lucide Icons (pinned version = stable icon names + cacheable) -->
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
   <script>
-    // Auto Cache-Busting Loader for styles.css
-    document.write('<link rel="stylesheet" href="styles.css?v=' + Date.now() + '" />');
+    // Cache-bust bucket: changes every 5 minutes -> fast repeat visits, yet new versions arrive on their own
+    window.__V = Math.floor(Date.now() / 300000);
+    // Pre-compiled Tailwind (tailwind.css). If it ever fails to load, fall back to the Tailwind CDN.
+    document.write('<link rel="stylesheet" href="tailwind.css?v=' + __V + '" onerror="var s=document.createElement(\'script\');s.src=\'https://cdn.tailwindcss.com\';document.head.appendChild(s)" />');
+    document.write('<link rel="stylesheet" href="styles.css?v=' + __V + '" />');
   </script>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -370,7 +373,7 @@
         <div class="bg-white p-4 rounded-2xl border border-slate-200/80 flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div class="relative w-full sm:w-80">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="student-search" oninput="renderStudentsView()" placeholder="ค้นหารหัสนักเรียน, ชื่อ-สกุล, ครูที่ปรึกษา..."
+            <input type="text" id="student-search" oninput="debouncedRender()" placeholder="ค้นหารหัสนักเรียน, ชื่อ-สกุล, ครูที่ปรึกษา..."
               class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
           </div>
           <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -419,7 +422,7 @@
         <div class="bg-white p-4 rounded-2xl border border-slate-200/80 flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div class="relative w-full sm:w-80">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="teacher-search" oninput="renderTeachersView()" placeholder="ค้นหาชื่อครู, ตำแหน่ง, กลุ่มสาระ..."
+            <input type="text" id="teacher-search" oninput="debouncedRender()" placeholder="ค้นหาชื่อครู, ตำแหน่ง, กลุ่มสาระ..."
               class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
           </div>
           <div class="text-xs text-slate-500">
@@ -449,7 +452,7 @@
         <div class="bg-white p-4 rounded-2xl border border-slate-200/80 flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div class="relative w-full sm:w-80">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="leave-search" oninput="renderLeavesView()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, เหตุผล..."
+            <input type="text" id="leave-search" oninput="debouncedRender()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, เหตุผล..."
               class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
           </div>
           <div class="flex items-center gap-2 w-full sm:w-auto">
@@ -487,7 +490,7 @@
           <div class="flex flex-col sm:flex-row gap-3 items-center justify-between">
             <div class="relative w-full sm:w-80">
               <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-              <input type="text" id="behavior-search" oninput="renderBehaviorsView()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, สถานที่..."
+              <input type="text" id="behavior-search" oninput="debouncedRender()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, สถานที่..."
                 class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
             </div>
             <select id="behavior-type-filter" onchange="renderBehaviorsView()"
@@ -512,7 +515,7 @@
         <div class="bg-white p-4 rounded-2xl border border-slate-200/80 flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div class="relative w-full sm:w-80">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="probation-search" oninput="renderProbationsView()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, สาเหตุทัณฑ์บน..."
+            <input type="text" id="probation-search" oninput="debouncedRender()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, สาเหตุทัณฑ์บน..."
               class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
           </div>
           <select id="probation-level-filter" onchange="renderProbationsView()"
@@ -1107,7 +1110,7 @@
   <script>
     // Auto Cache-Busting Loader for app.js (Always fetches latest version without Ctrl+F5)
     const appScript = document.createElement('script');
-    appScript.src = 'app.js?v=' + Date.now();
+    appScript.src = 'app.js?v=' + window.__V;
     document.body.appendChild(appScript);
   </script>
 </body>

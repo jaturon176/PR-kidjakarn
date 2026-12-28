@@ -191,3 +191,201 @@ table.data-table tbody tr:hover {
     background: #fff;
   }
 }
+
+
+/* =====================================================================
+   UI REFINEMENTS v2 - softer colours, smoother motion, calmer surfaces
+   ===================================================================== */
+:root {
+  --ring: rgba(37, 99, 235, 0.18);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+body {
+  background:
+    radial-gradient(1100px 480px at 100% -8%, rgba(37, 99, 235, 0.07), transparent 60%),
+    radial-gradient(900px 420px at -8% 108%, rgba(217, 119, 6, 0.06), transparent 60%),
+    #f4f7fb;
+  text-rendering: optimizeLegibility;
+}
+#app-view { background: transparent; }
+
+h1, h2, h3 { letter-spacing: -0.005em; }
+
+/* Soft elevation utilities (Tailwind v3 has no shadow-xs / shadow-2xs) */
+.shadow-xs  { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04); }
+.shadow-2xs { box-shadow: 0 1px 1px rgba(15, 23, 42, 0.05); }
+
+/* Cards */
+#app-view main .rounded-2xl.border {
+  border-color: #e6ebf2;
+  transition: box-shadow 0.25s var(--ease-out), transform 0.25s var(--ease-out), border-color 0.2s ease;
+}
+#view-dashboard .grid > .bg-white:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: #d5deeb;
+}
+
+/* Sidebar */
+#app-sidebar { box-shadow: 4px 0 28px rgba(15, 23, 42, 0.04); }
+.nav-item { font-size: 0.95rem; }
+.nav-item:not(.active):hover { transform: translateX(3px); }
+.nav-item i, .nav-item svg { flex-shrink: 0; }
+
+/* Tables */
+.table-container {
+  box-shadow: var(--shadow-sm);
+  border-color: #e6ebf2;
+}
+table.data-table thead th {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #64748b;
+  letter-spacing: 0.02em;
+}
+table.data-table td { border-bottom-color: #eef2f7; }
+table.data-table tbody tr { transition: background-color 0.15s ease; }
+table.data-table tbody tr:nth-child(even) { background: rgba(248, 250, 252, 0.65); }
+table.data-table tbody tr:hover { background: #eff6ff; }
+table.data-table tbody tr:last-child td { border-bottom: 0; }
+.table-footer {
+  text-align: center;
+  padding: 0.9rem 1rem !important;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.82rem;
+}
+table.data-table tbody tr:has(.table-footer),
+table.data-table tbody tr:has(.table-footer):hover { background: #f8fafc; }
+.load-more-btn {
+  margin-left: 0.75rem;
+  padding: 0.4rem 1rem;
+  border-radius: 0.75rem;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  color: #1e3a8a;
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.load-more-btn:hover { background: #eff6ff; border-color: #93c5fd; }
+
+/* Long card lists: skip rendering of off-screen cards */
+#behaviors-grid > div {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+}
+
+/* Badges */
+.badge { box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.05); }
+
+/* Buttons: tactile feedback */
+button {
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease,
+    box-shadow 0.2s ease, transform 0.12s ease, opacity 0.2s ease;
+}
+button:not(:disabled):active { transform: scale(0.97); }
+button:disabled { cursor: not-allowed; opacity: 0.65; }
+
+/* Focus: clear, gentle rings */
+:where(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+input, select, textarea {
+  transition: border-color 0.15s ease, box-shadow 0.2s ease, background-color 0.15s ease;
+}
+input:not([type='checkbox']):not([type='hidden']):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 4px var(--ring);
+}
+input::placeholder, textarea::placeholder { color: #94a3b8; }
+
+/* Login screen backdrop */
+.login-bg {
+  background:
+    radial-gradient(circle at 14% 8%, rgba(59, 130, 246, 0.35), transparent 42%),
+    radial-gradient(circle at 92% 92%, rgba(217, 119, 6, 0.22), transparent 40%),
+    linear-gradient(135deg, #0b1437, #0f172a 55%, #1e293b);
+}
+
+/* Dialogs: smooth open / close (degrades to instant in older browsers) */
+dialog.app-modal {
+  opacity: 0;
+  transform: translateY(14px) scale(0.98);
+  transition: opacity 0.22s ease, transform 0.28s var(--ease-out),
+    overlay 0.22s allow-discrete, display 0.22s allow-discrete;
+}
+dialog.app-modal[open] { opacity: 1; transform: none; }
+@starting-style {
+  dialog.app-modal[open] { opacity: 0; transform: translateY(14px) scale(0.98); }
+}
+dialog.app-modal::backdrop {
+  background: rgba(15, 23, 42, 0);
+  backdrop-filter: blur(0);
+  transition: background 0.22s ease, backdrop-filter 0.22s ease,
+    overlay 0.22s allow-discrete, display 0.22s allow-discrete;
+}
+dialog.app-modal[open]::backdrop {
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(5px);
+}
+@starting-style {
+  dialog.app-modal[open]::backdrop { background: rgba(15, 23, 42, 0); backdrop-filter: blur(0); }
+}
+
+/* Toasts */
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.8rem 1rem;
+  border-radius: 1rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: var(--shadow-lg);
+  animation: toastIn 0.35s var(--ease-out) both;
+}
+.toast-success { background: linear-gradient(135deg, #059669, #10b981); }
+.toast-warning { background: linear-gradient(135deg, #d97706, #f59e0b); }
+.toast-danger  { background: linear-gradient(135deg, #dc2626, #f43f5e); }
+.toast-info    { background: linear-gradient(135deg, #0f172a, #334155); }
+.toast-out { animation: toastOut 0.3s ease forwards; }
+@keyframes toastIn {
+  from { opacity: 0; transform: translateX(24px) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes toastOut {
+  to { opacity: 0; transform: translateX(24px) scale(0.96); }
+}
+
+/* Mobile comfort */
+@media (max-width: 640px) {
+  table.data-table th, table.data-table td { padding: 0.65rem 0.75rem; }
+  #page-title { font-size: 1.35rem; }
+}
+
+/* Respect users who prefer less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
