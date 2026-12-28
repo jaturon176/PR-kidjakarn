@@ -658,6 +658,14 @@ async function handleLoginSubmit(e) {
   showToast(`ยินดีต้อนรับ ${STATE.currentUser.name}`, 'success');
 }
 
+function applyRoleMenuPermissions() {
+  const isStudent = STATE.currentUser?.role === 'student';
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    const allowed = !isStudent || btn.dataset.page === 'leaves';
+    btn.classList.toggle('hidden', !allowed);
+  });
+}
+
 function enterAppShell() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
@@ -675,8 +683,8 @@ function enterAppShell() {
   mobileBadge.textContent = u.role === 'teacher' ? 'โหมดครู' : `นร. ${u.id}`;
   mobileBadge.className = u.role === 'teacher' ? 'badge badge-info' : 'badge badge-warning';
 
-  navigateTo('dashboard');
-  renderAllViews();
+  applyRoleMenuPermissions();
+  navigateTo(u.role === 'student' ? 'leaves' : 'dashboard');
 }
 
 function handleLogout() {
@@ -704,6 +712,12 @@ function toggleMobileSidebar() {
 }
 
 function navigateTo(page) {
+  // Enforce student role permission: students can only access 'leaves'
+  if (STATE.currentUser?.role === 'student' && page !== 'leaves') {
+    page = 'leaves';
+  }
+  applyRoleMenuPermissions();
+
   STATE.currentPage = page;
   const pages = ['dashboard', 'students', 'teachers', 'leaves', 'behaviors', 'probations'];
   pages.forEach(p => {
@@ -771,7 +785,9 @@ function updatePageHeader(page) {
     },
     leaves: {
       title: 'ระบบขออนุญาตออกนอกบริเวณโรงเรียน',
-      sub: 'บันทึกใบขออนุญาตออกนอกโรงเรียน ตรวจสอบการรับรองจากผู้ปกครอง และอนุมัติคำขอ',
+      sub: isTeacher
+        ? 'บันทึกใบขออนุญาตออกนอกโรงเรียน ตรวจสอบการรับรองจากผู้ปกครอง และอนุมัติคำขอ'
+        : 'ยื่นคำขออนุญาตออกนอกบริเวณโรงเรียน และติดตามสถานะการอนุมัติของคุณ',
       actions: `
         <button type="button" onclick="openLeaveModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
           <i data-lucide="plus-circle" class="w-4 h-4"></i>
@@ -823,7 +839,13 @@ let studentFilterSig = '';
 function updateNavBadge() {
   const badge = document.getElementById('nav-leave-badge');
   if (!badge) return;
-  const pending = Object.values(STATE.leaves).filter(l => l.status === 'รออนุมัติ').length;
+  const isStudent = STATE.currentUser?.role === 'student';
+  const myId = String(STATE.currentUser?.id || '').trim();
+  const pending = Object.values(STATE.leaves).filter(l => {
+    if (l.status !== 'รออนุมัติ') return false;
+    if (isStudent) return String(l.studentId || '').trim() === myId;
+    return true;
+  }).length;
   if (pending > 0) {
     badge.textContent = pending;
     badge.classList.remove('hidden');
@@ -1182,18 +1204,28 @@ function renderTeachersView() {
 
 // 4. RENDER LEAVE PERMISSIONS
 function renderLeavesView() {
-  const search = (document.getElementById('leave-search')?.value || '').toLowerCase().trim();
+  const searchEl = document.getElementById('leave-search');
+  const search = (searchEl?.value || '').toLowerCase().trim();
   const statusFilter = document.getElementById('leave-status-filter')?.value || '';
   const isTeacher = STATE.currentUser?.role === 'teacher';
+  const myStudentId = String(STATE.currentUser?.id || '').trim();
+
+  if (searchEl) {
+    searchEl.placeholder = isTeacher
+      ? 'ค้นหาชื่อนักเรียน, รหัสนักเรียน, เหตุผล...'
+      : 'ค้นหาเหตุผล หรือวันที่ขออนุญาต...';
+  }
 
   const entries = Object.entries(STATE.leaves)
     .reverse()
     .filter(([, l]) => {
+      if (!isTeacher && String(l.studentId || '').trim() !== myStudentId) return false;
       const matchStatus = !statusFilter || l.status === statusFilter;
       const matchSearch =
         !search ||
         String(l.studentName).toLowerCase().includes(search) ||
         String(l.studentId).toLowerCase().includes(search) ||
+        String(l.date || '').toLowerCase().includes(search) ||
         String(l.reason).toLowerCase().includes(search);
       return matchStatus && matchSearch;
     });

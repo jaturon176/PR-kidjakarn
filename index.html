@@ -17,8 +17,8 @@
   <!-- Lucide Icons (pinned version = stable icon names + cacheable) -->
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
   <script>
-    // Cache-bust bucket: changes every 5 minutes -> fast repeat visits, yet new versions arrive on their own
-    window.__V = Math.floor(Date.now() / 300000);
+    // Cache-bust bucket: instant update per release + 1-minute bucket for fast navigation
+    window.__V = 'r3_' + Math.floor(Date.now() / 60000);
     // Pre-compiled Tailwind (tailwind.css). If it ever fails to load, fall back to the Tailwind CDN.
     document.write('<link rel="stylesheet" href="tailwind.css?v=' + __V + '" onerror="var s=document.createElement(\'script\');s.src=\'https://cdn.tailwindcss.com\';document.head.appendChild(s)" />');
     document.write('<link rel="stylesheet" href="styles.css?v=' + __V + '" />');
