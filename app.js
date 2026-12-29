@@ -817,8 +817,12 @@ function updatePageHeader(page) {
     },
     behaviors: {
       title: 'ระบบบันทึกพฤติกรรมและการกระทำผิด',
-      sub: 'บันทึกพฤติกรรม (หนีเรียน สูบบุหรี่ เสพยาบ้า ดื่มน้ำกระท่อม ฯลฯ) พร้อมอัปโหลดรูปหลักฐานไปยัง Cloudinary',
+      sub: 'บันทึกพฤติกรรม (หนีเรียน สูบบุหรี่ เสพยาบ้า ดื่มน้ำกระท่อม ฯลฯ) นำเข้าไฟล์ CSV สถิติ หรืออัปโหลดรูปหลักฐานไปยัง Cloudinary',
       actions: isTeacher ? `
+        <button type="button" onclick="openBehaviorCSVImportModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>นำเข้าไฟล์ CSV</span>
+        </button>
         <button type="button" onclick="openBehaviorModal()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
           <i data-lucide="alert-triangle" class="w-4 h-4"></i>
           <span>บันทึกการกระทำผิด + แนบรูป</span>
@@ -2960,6 +2964,468 @@ async function deleteBehavior(key) {
   await fbDelete(`behaviors/${key}`);
   renderAllViews();
   showToast('ลบรายการบันทึกพฤติกรรมแล้ว', 'info');
+}
+
+// --- CSV Bulk Import for Behavior Logs ---
+let behaviorCsvBatchFiles = [];
+let parsedCSVBehaviors = [];
+
+const BEHAVIOR_DEFAULT_POINTS_MAP = {
+  'หนีเรียน': 10,
+  'สูบบุหรี่': 20,
+  'ดื่มน้ำกระท่อม': 25,
+  'เสพยาบ้า': 50,
+  'ทะเลาะวิวาท': 20,
+  'ระเบียบการแต่งกาย': 5,
+  'อื่นๆ': 10
+};
+
+function openBehaviorCSVImportModal() {
+  clearBehaviorCSVQueue();
+  const dateInput = document.getElementById('behavior-csv-date');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = new Date().toISOString().slice(0, 10);
+  }
+  openModal('modal-behavior-csv-import');
+  lucide.createIcons();
+}
+
+function onBehaviorCSVCategoryChange() {
+  const cat = document.getElementById('behavior-csv-category')?.value || 'หนีเรียน';
+  const ptsEl = document.getElementById('behavior-csv-points');
+  if (ptsEl && BEHAVIOR_DEFAULT_POINTS_MAP[cat] !== undefined) {
+    ptsEl.value = BEHAVIOR_DEFAULT_POINTS_MAP[cat];
+  }
+  reparseSelectedBehaviorCSV();
+}
+
+function clearBehaviorCSVQueue() {
+  behaviorCsvBatchFiles = [];
+  parsedCSVBehaviors = [];
+  const fileInput = document.getElementById('behavior-csv-file-input');
+  if (fileInput) fileInput.value = '';
+  const nameEl = document.getElementById('behavior-csv-file-name');
+  if (nameEl) nameEl.textContent = 'คลิกเพื่อเลือกไฟล์ .CSV สถิติพฤติกรรมนักเรียน';
+  document.getElementById('behavior-csv-preview-section')?.classList.add('hidden');
+  const confirmBtn = document.getElementById('behavior-csv-confirm-btn');
+  if (confirmBtn) confirmBtn.disabled = true;
+}
+
+async function handleBehaviorCSVFileSelect(event) {
+  const files = Array.from(event.target.files || []);
+  if (files.length === 0) return;
+
+  for (const file of files) {
+    const buffer = await file.arrayBuffer();
+    const existingIdx = behaviorCsvBatchFiles.findIndex(f => f.name === file.name);
+    if (existingIdx >= 0) {
+      behaviorCsvBatchFiles[existingIdx] = { name: file.name, buffer };
+    } else {
+      behaviorCsvBatchFiles.push({ name: file.name, buffer });
+    }
+  }
+
+  event.target.value = '';
+  document.getElementById('behavior-csv-file-name').textContent =
+    behaviorCsvBatchFiles.length === 1
+      ? `ไฟล์ที่เลือก: ${behaviorCsvBatchFiles[0].name}`
+      : `เลือกแล้ว ${behaviorCsvBatchFiles.length} ไฟล์ (คลิกเพื่อเพิ่มไฟล์อีกได้)`;
+  reparseSelectedBehaviorCSV();
+}
+
+function normalizeStudentNameKey(rawName) {
+  const full = String(rawName || '').trim().replace(/\s+/g, '');
+  const core = String(rawName || '')
+    .trim()
+    .replace(/^(เด็กชาย|เด็กหญิง|ด\.?ช\.?|ด\.?ญ\.?|นางสาว|น\.?ส\.?|นาย|นาง)\s*/i, '')
+    .replace(/\s+/g, '');
+  return { full, core };
+}
+
+function normalizeClassroomText(rawClass) {
+  const c = String(rawClass || '').trim().replace(/\s+/g, '');
+  if (!c) return '';
+  const { grade, room } = splitGradeAndRoom(c);
+  return `${grade}/${room}`;
+}
+
+function buildStudentMatcher() {
+  const byId = {};
+  const byFullAndClass = {};
+  const byCoreAndClass = {};
+  const byFullOnly = {};
+  const byCoreOnly = {};
+
+  Object.entries(STATE.students).forEach(([key, s]) => {
+    if (!s) return;
+    const sid = String(s.studentId || '').trim();
+    const cls = `${s.grade || ''}/${s.room || ''}`;
+    const { full, core } = normalizeStudentNameKey(s.name);
+
+    if (sid) {
+      byId[sid] = [key, s];
+      if (/^0\d+$/.test(sid)) byId[sid.replace(/^0+/, '')] = [key, s];
+    }
+    if (full && cls) byFullAndClass[`${full}|${cls}`] = [key, s];
+    if (core && cls) byCoreAndClass[`${core}|${cls}`] = [key, s];
+    if (full) {
+      byFullOnly[full] = byFullOnly[full] ? 'AMBIGUOUS' : [key, s];
+    }
+    if (core) {
+      byCoreOnly[core] = byCoreOnly[core] ? 'AMBIGUOUS' : [key, s];
+    }
+  });
+
+  return (rawId, rawName, rawClass) => {
+    const cleanId = String(rawId || '').trim();
+    if (cleanId && byId[cleanId]) return byId[cleanId];
+    if (/^\d{4}$/.test(cleanId) && byId['0' + cleanId]) return byId['0' + cleanId];
+
+    const normClass = normalizeClassroomText(rawClass);
+    const { full, core } = normalizeStudentNameKey(rawName);
+
+    if (full && normClass && byFullAndClass[`${full}|${normClass}`]) {
+      return byFullAndClass[`${full}|${normClass}`];
+    }
+    if (core && normClass && byCoreAndClass[`${core}|${normClass}`]) {
+      return byCoreAndClass[`${core}|${normClass}`];
+    }
+    if (full && Array.isArray(byFullOnly[full])) {
+      return byFullOnly[full];
+    }
+    if (core && Array.isArray(byCoreOnly[core])) {
+      return byCoreOnly[core];
+    }
+    return null;
+  };
+}
+
+function inferCategoryFromText(text, fallbackCategory) {
+  const t = String(text || '');
+  if (/หนีเรียน|ขาดเรียน/i.test(t)) return 'หนีเรียน';
+  if (/บุหรี่/i.test(t)) return 'สูบบุหรี่';
+  if (/กระท่อม|มึนเมา|สุรา/i.test(t)) return 'ดื่มน้ำกระท่อม';
+  if (/ยาบ้า|เสพติด/i.test(t)) return 'เสพยาบ้า';
+  if (/ทะเลาะ|วิวาท/i.test(t)) return 'ทะเลาะวิวาท';
+  if (/แต่งกาย|ทรงผม|ระเบียบ/i.test(t)) return 'ระเบียบการแต่งกาย';
+  return fallbackCategory || 'หนีเรียน';
+}
+
+function normalizeCSVDate(rawDate, fallbackDate) {
+  const d = String(rawDate || '').trim();
+  if (!d) return fallbackDate;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  const slashMatch = d.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (slashMatch) {
+    let [, p1, p2, yr] = slashMatch;
+    let yearNum = Number(yr);
+    if (yearNum > 2400) yearNum -= 543; // Convert Thai Buddhist year (พ.ศ.) to ค.ศ.
+    const day = p1.padStart(2, '0');
+    const month = p2.padStart(2, '0');
+    return `${yearNum}-${month}-${day}`;
+  }
+  return fallbackDate;
+}
+
+function parseSingleBehaviorCSVText(text, defaults, matchStudent) {
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0);
+
+  if (lines.length === 0) return [];
+
+  // Default column indices matching user's Excel (สถิติ.xlsx):
+  // Col 0: ลำดับ | Col 1: รายชื่อนักเรียนที่หนีเรียน | Col 2: ชั้น | Col 3: วิชา
+  let idxSeq = 0;
+  let idxStudentId = -1;
+  let idxName = 1;
+  let idxClass = 2;
+  let idxDetail = 3;
+  let idxLocation = -1;
+  let idxCategory = -1;
+  let idxPoints = -1;
+  let idxDate = -1;
+  let headerImpliedCategory = '';
+
+  const applyHeaderMapping = cols => {
+    idxSeq = -1;
+    idxStudentId = -1;
+    idxName = -1;
+    idxClass = -1;
+    idxDetail = -1;
+    idxLocation = -1;
+    idxCategory = -1;
+    idxPoints = -1;
+    idxDate = -1;
+
+    cols.forEach((col, idx) => {
+      const c = col.replace(/\s+/g, '');
+      // Check if header title itself mentions an offense like "รายชื่อนักเรียนที่หนีเรียน"
+      if (/หนีเรียน|บุหรี่|กระท่อม|ยาบ้า|เสพติด|ทะเลาะ|แต่งกาย/.test(c)) {
+        headerImpliedCategory = inferCategoryFromText(c, '');
+      }
+
+      if (/^(ลำดับ|ลำดับที่|ที่|เลขที่|no\.?)$/i.test(c)) idxSeq = idx;
+      else if (/รหัสประจำตัว|รหัสนักเรียน|^รหัส$|studentid/i.test(c)) idxStudentId = idx;
+      else if ((/รายชื่อ|ชื่อ-สกุล|ชื่อ-นามสกุล|ชื่อนักเรียน|^ชื่อ$|name/i.test(c)) && !/วิชา|ผู้บันทึก|ครู/i.test(c)) idxName = idx;
+      else if (/^(ชั้น|ระดับชั้น|ห้อง|ชั้นเรียน|ระดับชั้น\/ห้อง|class|grade)$/i.test(c)) idxClass = idx;
+      else if (/^(ประเภท|ประเภทพฤติกรรม|หมวดหมู่|หมวดหมู่การกระทำผิด|พฤติกรรม|category)$/i.test(c)) idxCategory = idx;
+      else if (/คะแนน|หักคะแนน|แต้ม|points/i.test(c)) idxPoints = idx;
+      else if (/วันที่|วันเดือนปี|date/i.test(c)) idxDate = idx;
+      else if (/สถานที่|จุดเกิดเหตุ|บริเวณ|location/i.test(c)) idxLocation = idx;
+      else if (/วิชา|รายวิชา|ชื่อวิชา|คาบ|รายละเอียด|สาเหตุ|หมายเหตุ|detail|subject/i.test(c)) idxDetail = idx;
+    });
+  };
+
+  const results = [];
+
+  for (let r = 0; r < lines.length; r++) {
+    const rawCols = parseCSVLine(lines[r]);
+    const cols = rawCols.map(c => String(c || '').replace(/^['"]+|['"]+$/g, '').trim());
+    if (cols.length < 2) continue;
+
+    // Detect header row
+    const isHeaderRow = cols.some(cell =>
+      /^(ลำดับ|ลำดับที่|รายชื่อนักเรียน.*|ชื่อ-สกุล|ชื่อ-นามสกุล|ชั้น|ระดับชั้น|วิชา|ประเภทพฤติกรรม)$/i.test(cell.replace(/\s+/g, ''))
+    ) && !cols.some(cell => /^(ม\.[1-6]|ปวช\.?[1-3])\/\d+$/i.test(cell.replace(/\s+/g, '')));
+
+    if (isHeaderRow) {
+      applyHeaderMapping(cols);
+      continue;
+    }
+
+    // Extract fields using mapped indices or smart fallback if headerless / 3-column
+    let rawId = idxStudentId >= 0 ? cols[idxStudentId] || '' : '';
+    let rawName = idxName >= 0 ? cols[idxName] || '' : '';
+    let rawClass = idxClass >= 0 ? cols[idxClass] || '' : '';
+    let rawDetail = idxDetail >= 0 ? cols[idxDetail] || '' : '';
+    let rawLocation = idxLocation >= 0 ? cols[idxLocation] || '' : '';
+
+    // Smart fallback if columns shifted (e.g., 3-column file without ลำดับ: ชื่อ, ชั้น, วิชา)
+    if (!rawName || /^\d+$/.test(rawName)) {
+      for (let i = 0; i < cols.length; i++) {
+        const v = cols[i];
+        if (!v || /^\d{1,3}$/.test(v)) continue;
+        if (!rawId && /^\d{5}$/.test(v)) {
+          rawId = v;
+        } else if (!rawClass && /^(ม\.?[1-6]|ปวช\.?[1-3])(\/\d+)?$/i.test(v.replace(/\s+/g, ''))) {
+          rawClass = v;
+        } else if (!rawName && /[ก-๙a-zA-Z]/.test(v)) {
+          rawName = v;
+        } else if (!rawDetail && v !== rawName && v !== rawClass) {
+          rawDetail = v;
+        }
+      }
+    }
+
+    if (!rawName && !rawId) continue;
+
+    // Match against STATE.students
+    const matched = matchStudent(rawId, rawName, rawClass);
+    const matchedKey = matched ? matched[0] : null;
+    const matchedStudent = matched ? matched[1] : null;
+
+    const finalStudentId = matchedStudent
+      ? matchedStudent.studentId
+      : (rawId ? (/^\d{4}$/.test(rawId) ? '0' + rawId : rawId) : '-');
+    const finalStudentName = matchedStudent ? matchedStudent.name : rawName;
+    const finalStudentClass = matchedStudent
+      ? `${matchedStudent.grade}/${matchedStudent.room}`
+      : (normalizeClassroomText(rawClass) || rawClass || '-');
+
+    const rowCatText = idxCategory >= 0 ? cols[idxCategory] || '' : '';
+    const finalCategory = rowCatText
+      ? inferCategoryFromText(rowCatText, defaults.category)
+      : (headerImpliedCategory || defaults.category);
+
+    const rowPtsRaw = idxPoints >= 0 ? cols[idxPoints] : '';
+    const finalPoints =
+      rowPtsRaw !== '' && !Number.isNaN(Number(rowPtsRaw))
+        ? Math.abs(Number(rowPtsRaw))
+        : defaults.points;
+
+    const finalDate = normalizeCSVDate(idxDate >= 0 ? cols[idxDate] : '', defaults.date);
+    const finalDetail = rawDetail || rawLocation || finalCategory;
+    const finalLocation = rawLocation || rawDetail || 'ภายในโรงเรียน';
+
+    results.push({
+      seq: idxSeq >= 0 && cols[idxSeq] ? cols[idxSeq] : String(results.length + 1),
+      studentId: finalStudentId,
+      studentName: finalStudentName,
+      studentClass: finalStudentClass,
+      category: finalCategory,
+      points: finalPoints,
+      date: finalDate,
+      location: finalLocation,
+      detail: finalDetail,
+      _matchedKey: matchedKey
+    });
+  }
+
+  return results;
+}
+
+function reparseSelectedBehaviorCSV() {
+  if (behaviorCsvBatchFiles.length === 0) return;
+
+  const encodingMode = document.getElementById('behavior-csv-encoding')?.value || 'auto';
+  const defaults = {
+    category: document.getElementById('behavior-csv-category')?.value || 'หนีเรียน',
+    points: Number(document.getElementById('behavior-csv-points')?.value || 10),
+    date: document.getElementById('behavior-csv-date')?.value || new Date().toISOString().slice(0, 10)
+  };
+
+  const matchStudent = buildStudentMatcher();
+  const combined = [];
+
+  behaviorCsvBatchFiles.forEach(f => {
+    const text = decodeCSVBuffer(f.buffer, encodingMode);
+    const rows = parseSingleBehaviorCSVText(text, defaults, matchStudent);
+    combined.push(...rows);
+  });
+
+  parsedCSVBehaviors = combined;
+  renderBehaviorCSVPreview();
+}
+
+function renderBehaviorCSVPreview() {
+  const section = document.getElementById('behavior-csv-preview-section');
+  const countEl = document.getElementById('behavior-csv-preview-count');
+  const matchBadgeEl = document.getElementById('behavior-csv-match-badge');
+  const tbody = document.getElementById('behavior-csv-preview-tbody');
+  const confirmBtn = document.getElementById('behavior-csv-confirm-btn');
+
+  if (parsedCSVBehaviors.length === 0) {
+    section?.classList.add('hidden');
+    if (confirmBtn) confirmBtn.disabled = true;
+    showToast('ไม่พบรายการข้อมูลพฤติกรรมในไฟล์ CSV ที่เลือก', 'warning');
+    return;
+  }
+
+  const matchedCount = parsedCSVBehaviors.filter(b => Boolean(b._matchedKey)).length;
+
+  section.classList.remove('hidden');
+  confirmBtn.disabled = false;
+  countEl.textContent = `พบรายการบันทึกพฤติกรรมทั้งหมด ${parsedCSVBehaviors.length} รายการ`;
+
+  if (matchBadgeEl) {
+    matchBadgeEl.textContent = `จับคู่รหัสนักเรียนในระบบได้ ${matchedCount}/${parsedCSVBehaviors.length} รายการ`;
+    matchBadgeEl.className = matchedCount === parsedCSVBehaviors.length ? 'badge badge-success' : 'badge badge-warning';
+  }
+
+  tbody.innerHTML = parsedCSVBehaviors.slice(0, 150).map((b, idx) => `
+    <tr>
+      <td class="text-center text-slate-500 font-semibold">${escapeHtml(b.seq || idx + 1)}</td>
+      <td class="font-semibold text-slate-900">${escapeHtml(b.studentName)}</td>
+      <td><span class="badge badge-neutral">${escapeHtml(b.studentClass)}</span></td>
+      <td>
+        ${b._matchedKey
+          ? `<span class="badge badge-success font-mono">✓ ${escapeHtml(b.studentId)}</span>`
+          : `<span class="badge badge-warning">ไม่พบรหัสในระบบ</span>`
+        }
+      </td>
+      <td><span class="badge ${getBehaviorBadgeClass(b.category)}">${escapeHtml(b.category)}</span></td>
+      <td class="text-slate-700">${escapeHtml(b.detail)}</td>
+      <td class="font-bold text-rose-600">-${b.points}</td>
+    </tr>
+  `).join('');
+
+  lucide.createIcons();
+}
+
+async function confirmBehaviorCSVImport() {
+  if (parsedCSVBehaviors.length === 0) return;
+
+  const btn = document.getElementById('behavior-csv-confirm-btn');
+  const shouldDeduct = document.getElementById('behavior-csv-deduct-score')?.checked ?? true;
+  btn.disabled = true;
+  btn.innerHTML = '<span>กำลังบันทึกพฤติกรรมและตัดคะแนนขึ้น Firebase...</span>';
+
+  const baseTs = Date.now();
+  const nowIso = new Date().toISOString();
+  const recorder = STATE.currentUser?.name || 'ครูฝ่ายปกครอง';
+  const newBehaviorsPatch = {};
+  const studentPointDeductions = {};
+
+  parsedCSVBehaviors.forEach((item, idx) => {
+    const bKey = `b_${baseTs}_${idx}`;
+    const record = {
+      studentId: item.studentId || '-',
+      studentName: item.studentName,
+      studentClass: item.studentClass || '-',
+      category: item.category,
+      points: Number(item.points || 0),
+      date: item.date,
+      location: item.location,
+      detail: item.detail,
+      imageUrl: '',
+      recordedBy: recorder,
+      createdAt: nowIso
+    };
+
+    STATE.behaviors[bKey] = record;
+    newBehaviorsPatch[bKey] = record;
+
+    if (shouldDeduct && item._matchedKey && STATE.students[item._matchedKey]) {
+      studentPointDeductions[item._matchedKey] =
+        (studentPointDeductions[item._matchedKey] || 0) + Number(item.points || 0);
+    }
+  });
+
+  await fbPatch('behaviors', newBehaviorsPatch);
+
+  // Batch update deducted student behavior scores in a single PATCH request
+  const updatedStudentsPatch = {};
+  let affectedStudentsCount = 0;
+  if (shouldDeduct) {
+    Object.entries(studentPointDeductions).forEach(([stKey, totalDeduct]) => {
+      const stObj = STATE.students[stKey];
+      if (!stObj) return;
+      const newScore = Math.max(0, Number(stObj.score ?? 100) - totalDeduct);
+      stObj.score = newScore;
+      if (newScore <= 60 && stObj.status === 'ปกติ') {
+        stObj.status = 'เฝ้าระวัง';
+      }
+      STATE.students[stKey] = stObj;
+      updatedStudentsPatch[stKey] = stObj;
+      affectedStudentsCount++;
+    });
+
+    if (affectedStudentsCount > 0) {
+      await fbPatch('students', updatedStudentsPatch);
+    }
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>ยืนยันนำเข้าข้อมูลพฤติกรรม</span>';
+  closeModal('modal-behavior-csv-import');
+  renderAllViews();
+  showToast(
+    `นำเข้าสำเร็จ ${parsedCSVBehaviors.length} รายการ!${shouldDeduct ? ` (หักคะแนนนักเรียนอัตโนมัติ ${affectedStudentsCount} คน)` : ''}`,
+    'success'
+  );
+}
+
+function downloadSampleBehaviorCSV() {
+  const sampleRows = [
+    ['ลำดับ', 'รายชื่อนักเรียนที่หนีเรียน', 'ชั้น', 'วิชา'],
+    ['1', 'ด.ช.สุวิจักร เพชไพฑูรย์', 'ม.1/7', 'สังคมศึกษา (คาบเรียนที่ 1)'],
+    ['2', 'ด.ช.ธราธร บัญหนองสา', 'ม.1/4', 'ต้านทุจริตศึกษา (คาบเรียนที่ 3)'],
+    ['3', 'ด.ช.ธันยนิษฐ์ อ่ำดำงาม', 'ม.1/4', 'ต้านทุจริตศึกษา (คาบเรียนที่ 3)'],
+    ['7', 'ด.ช.ชานนท์ ใจกล้า', 'ม.1/4', 'ศิลปะ (คาบเรียนที่ 6)']
+  ];
+  const csvContent = '\uFEFF' + sampleRows.map(r => r.join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ตัวอย่างไฟล์นำเข้าสถิติพฤติกรรม_พนมดงรักวิทยา.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 // --- Probation CRUD ---
