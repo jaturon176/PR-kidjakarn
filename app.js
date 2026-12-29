@@ -337,6 +337,77 @@ function broadcastLocalChange() {
   }
 }
 
+// ================= TEACHER -> STUDENT ADVISOR SINGLE SOURCE OF TRUTH =================
+
+function extractAdvisedClassesFromText(text) {
+  const raw = String(text || '');
+  const matches = raw.match(/(?:ม\.?\s*[1-6]|ปวช\.?\s*[1-3])\s*\/\s*\d+/gi);
+  if (!matches) return [];
+  const unique = new Set();
+  matches.forEach(token => {
+    const cleaned = token.replace(/\s+/g, '');
+    const { grade, room } = splitGradeAndRoom(cleaned);
+    if (grade && room) unique.add(`${grade}/${room}`);
+  });
+  return Array.from(unique);
+}
+
+function buildClassAdvisorMapFromTeachers(teachersObj = STATE.teachers) {
+  const listByClass = {};
+  const sortedTeachers = Object.values(teachersObj || {}).sort((a, b) =>
+    thCollator.compare(String(a?.name || ''), String(b?.name || ''))
+  );
+
+  sortedTeachers.forEach(t => {
+    if (!t || !t.name) return;
+    const tName = String(t.name).trim();
+    if (!tName) return;
+    const classes = extractAdvisedClassesFromText(`${t.department || ''} ${t.position || ''}`);
+    classes.forEach(cls => {
+      if (!listByClass[cls]) listByClass[cls] = [];
+      if (!listByClass[cls].includes(tName)) {
+        listByClass[cls].push(tName);
+      }
+    });
+  });
+
+  const joinedMap = {};
+  Object.entries(listByClass).forEach(([cls, names]) => {
+    joinedMap[cls] = names.join(', ');
+  });
+  return joinedMap;
+}
+
+function applyTeachersAsAdvisorSourceInMemory(teachersObj = STATE.teachers, studentsObj = STATE.students) {
+  if (!teachersObj || Object.keys(teachersObj).length === 0 || !studentsObj) return {};
+  const advisorMap = buildClassAdvisorMapFromTeachers(teachersObj);
+  const changedPatch = {};
+
+  Object.entries(studentsObj).forEach(([stKey, s]) => {
+    if (!s) return;
+    const cls = `${s.grade || ''}/${s.room || ''}`;
+    const expectedAdvisor = advisorMap[cls] || '';
+    if (String(s.advisor || '').trim() !== expectedAdvisor) {
+      s.advisor = expectedAdvisor;
+      changedPatch[stKey] = s;
+    }
+  });
+
+  return changedPatch;
+}
+
+async function syncStudentAdvisorsFromTeachers({ persistToFirebase = false } = {}) {
+  const changedPatch = applyTeachersAsAdvisorSourceInMemory(STATE.teachers, STATE.students);
+  const changedCount = Object.keys(changedPatch).length;
+  if (changedCount > 0) {
+    saveLocalCache();
+    if (persistToFirebase) {
+      await fbPatch('students', changedPatch);
+    }
+  }
+  return changedCount;
+}
+
 function applyRemoteRootSnapshot(data) {
   if (!data || typeof data !== 'object') return;
   const nextObj = {
@@ -346,6 +417,7 @@ function applyRemoteRootSnapshot(data) {
     behaviors: data.behaviors || {},
     probations: data.probations || {}
   };
+  applyTeachersAsAdvisorSourceInMemory(nextObj.teachers, nextObj.students);
   const nextHash = computeStateSignature(nextObj);
   if (nextHash === lastDataHash) return; // No change, avoid unnecessary DOM re-render
 
@@ -368,6 +440,7 @@ function applyRealtimePathEvent(path, data, isPatch = false) {
         if (data.leaves) STATE.leaves = { ...STATE.leaves, ...data.leaves };
         if (data.behaviors) STATE.behaviors = { ...STATE.behaviors, ...data.behaviors };
         if (data.probations) STATE.probations = { ...STATE.probations, ...data.probations };
+        applyTeachersAsAdvisorSourceInMemory(STATE.teachers, STATE.students);
         saveLocalCache();
         renderAllViews();
       } else {
@@ -406,6 +479,10 @@ function applyRealtimePathEvent(path, data, isPatch = false) {
     } else {
       STATE[collection][itemKey] = data;
     }
+  }
+
+  if (collection === 'teachers' || collection === 'students') {
+    applyTeachersAsAdvisorSourceInMemory(STATE.teachers, STATE.students);
   }
 
   saveLocalCache();
@@ -511,6 +588,7 @@ async function loadAllData() {
     STATE.leaves = data.leaves || {};
     STATE.behaviors = data.behaviors || {};
     STATE.probations = data.probations || {};
+    applyTeachersAsAdvisorSourceInMemory(STATE.teachers, STATE.students);
     saveLocalCache();
   }
   renderAllViews();
@@ -688,6 +766,13 @@ function enterAppShell() {
 
   applyRoleMenuPermissions();
   document.getElementById('qr-login-banner')?.classList.add('hidden');
+
+  // If logged in as teacher, ensure Firebase student records have persisted the latest teacher advisor assignments
+  if (u.role === 'teacher') {
+    syncStudentAdvisorsFromTeachers({ persistToFirebase: true }).catch(err =>
+      console.warn('Background advisor sync warning:', err)
+    );
+  }
 
   if (u.role === 'teacher' && STATE.pendingApproveLeaveKey) {
     const targetKey = STATE.pendingApproveLeaveKey;
@@ -1719,6 +1804,19 @@ function highlightPickerItem(items, activeIdx) {
 }
 
 // --- Student CRUD ---
+function refreshStudentModalAdvisorPreview() {
+  const grade = document.getElementById('student-grade')?.value || 'ม.1';
+  const room = (document.getElementById('student-room')?.value || '').trim();
+  const advInput = document.getElementById('student-advisor');
+  if (!advInput) return;
+  if (!room) {
+    advInput.value = '';
+    return;
+  }
+  const advisorMap = buildClassAdvisorMapFromTeachers();
+  advInput.value = advisorMap[`${grade}/${room}`] || '-';
+}
+
 function openStudentModal(key = '') {
   document.getElementById('form-student').reset();
   document.getElementById('student-key').value = key;
@@ -1730,7 +1828,6 @@ function openStudentModal(key = '') {
     document.getElementById('student-name').value = s.name;
     document.getElementById('student-grade').value = s.grade;
     document.getElementById('student-room').value = s.room;
-    document.getElementById('student-advisor').value = s.advisor || '';
     document.getElementById('student-parent').value = s.parentName || '';
     document.getElementById('student-phone').value = s.parentPhone || '';
     document.getElementById('student-score').value = s.score ?? 100;
@@ -1738,20 +1835,24 @@ function openStudentModal(key = '') {
   } else {
     document.getElementById('modal-student-title').textContent = 'เพิ่มข้อมูลนักเรียนใหม่';
   }
+  refreshStudentModalAdvisorPreview();
   openModal('modal-student');
 }
 
 async function handleStudentSubmit(e) {
   e.preventDefault();
   const sid = document.getElementById('student-id').value.trim();
+  const grade = document.getElementById('student-grade').value;
+  const room = document.getElementById('student-room').value.trim();
+  const advisorMap = buildClassAdvisorMapFromTeachers();
   const key = document.getElementById('student-key').value || `s_${sid.replace(/[^a-zA-Z0-9_-]/g, '') || Date.now()}`;
   const studentData = {
     number: document.getElementById('student-number').value.trim(),
     studentId: sid,
     name: document.getElementById('student-name').value.trim(),
-    grade: document.getElementById('student-grade').value,
-    room: document.getElementById('student-room').value.trim(),
-    advisor: document.getElementById('student-advisor').value.trim(),
+    grade,
+    room,
+    advisor: advisorMap[`${grade}/${room}`] || '',
     parentName: document.getElementById('student-parent').value.trim(),
     parentPhone: document.getElementById('student-phone').value.trim(),
     score: Number(document.getElementById('student-score').value || 100),
@@ -2075,19 +2176,23 @@ async function confirmCSVStudentImport() {
   let addedCount = 0;
   let updatedCount = 0;
   const importedRooms = new Set();
+  const advisorMap = buildClassAdvisorMapFromTeachers();
+  const hasTeachersDB = Object.keys(STATE.teachers).length > 0;
 
   parsedCSVStudents.forEach(item => {
     const sid = String(item.studentId).trim();
     if (!sid) return;
 
-    importedRooms.add(`${item.grade}/${item.room}`);
+    const classKey = `${item.grade}/${item.room}`;
+    importedRooms.add(classKey);
+    const authoritativeAdvisor = hasTeachersDB ? (advisorMap[classKey] || '') : item.advisor;
     const cleanItem = {
       number: item.number,
       studentId: sid,
       name: item.name,
       grade: item.grade,
       room: item.room,
-      advisor: item.advisor,
+      advisor: authoritativeAdvisor,
       parentName: item.parentName,
       parentPhone: item.parentPhone,
       score: 100,
@@ -2098,6 +2203,7 @@ async function confirmCSVStudentImport() {
     if (existingKey) {
       if (overwrite) {
         const prev = STATE.students[existingKey];
+        const nextClassKey = `${cleanItem.grade || prev.grade}/${cleanItem.room || prev.room}`;
         STATE.students[existingKey] = {
           ...prev,
           number: cleanItem.number || prev.number || '',
@@ -2105,7 +2211,7 @@ async function confirmCSVStudentImport() {
           name: cleanItem.name || prev.name,
           grade: cleanItem.grade || prev.grade,
           room: cleanItem.room || prev.room,
-          advisor: cleanItem.advisor || prev.advisor || '',
+          advisor: hasTeachersDB ? (advisorMap[nextClassKey] || '') : (cleanItem.advisor || prev.advisor || ''),
           parentName: cleanItem.parentName || prev.parentName || '',
           parentPhone: cleanItem.parentPhone || prev.parentPhone || ''
         };
@@ -2165,9 +2271,36 @@ async function deleteStudent(key) {
 }
 
 // --- Teacher CRUD ---
+function syncTeacherDeptFromAdvisorPicker() {
+  const grade = document.getElementById('teacher-advisor-grade')?.value || '';
+  const roomInput = document.getElementById('teacher-advisor-room');
+  const deptInput = document.getElementById('teacher-department');
+  if (!deptInput) return;
+
+  const room = (roomInput?.value || '').trim();
+  // Keep any non-advisor subject prefix (e.g., "สังคมศึกษา / ที่ปรึกษา ม.4/1" -> keep "สังคมศึกษา")
+  const baseSubject = deptInput.value
+    .replace(/(?:ครู)?ที่ปรึกษา\s*(?:ม\.?\s*[1-6]|ปวช\.?\s*[1-3])(?:\s*\/\s*\d+)?/gi, '')
+    .replace(/(?:ม\.?\s*[1-6]|ปวช\.?\s*[1-3])\s*\/\s*\d+/gi, '')
+    .replace(/^[\s/,-]+|[\s/,-]+$/g, '')
+    .trim();
+
+  if (!grade) {
+    if (roomInput) roomInput.value = '';
+    deptInput.value = baseSubject && baseSubject !== '-' ? baseSubject : '-';
+    return;
+  }
+
+  const advisorTag = room ? `ที่ปรึกษา ${grade}/${room}` : `ที่ปรึกษา ${grade}/1`;
+  deptInput.value = baseSubject && baseSubject !== '-' ? `${baseSubject} / ${advisorTag}` : advisorTag;
+}
+
 function openTeacherModal(key = '') {
   document.getElementById('form-teacher').reset();
   document.getElementById('teacher-key').value = key;
+  const advGradeEl = document.getElementById('teacher-advisor-grade');
+  const advRoomEl = document.getElementById('teacher-advisor-room');
+
   if (key && STATE.teachers[key]) {
     const t = STATE.teachers[key];
     document.getElementById('modal-teacher-title').textContent = 'แก้ไขข้อมูลครู';
@@ -2176,8 +2309,20 @@ function openTeacherModal(key = '') {
     document.getElementById('teacher-position').value = t.position || '';
     document.getElementById('teacher-department').value = t.department || '';
     document.getElementById('teacher-phone').value = t.phone || '';
+
+    const advisedClasses = extractAdvisedClassesFromText(t.department || '');
+    if (advisedClasses.length > 0) {
+      const { grade, room } = splitGradeAndRoom(advisedClasses[0]);
+      if (advGradeEl) advGradeEl.value = grade;
+      if (advRoomEl) advRoomEl.value = room;
+    } else {
+      if (advGradeEl) advGradeEl.value = '';
+      if (advRoomEl) advRoomEl.value = '';
+    }
   } else {
     document.getElementById('modal-teacher-title').textContent = 'เพิ่มข้อมูลครู / บุคลากร';
+    if (advGradeEl) advGradeEl.value = '';
+    if (advRoomEl) advRoomEl.value = '';
   }
   openModal('modal-teacher');
 }
@@ -2189,21 +2334,27 @@ async function handleTeacherSubmit(e) {
     showToast('กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก', 'warning');
     return;
   }
-  const key = document.getElementById('teacher-key').value || `t_${Date.now()}`;
+  const key = document.getElementById('teacher-key').value || `t_${cid}`;
   const teacherData = {
     citizenId: cid,
     name: document.getElementById('teacher-name').value.trim(),
     position: document.getElementById('teacher-position').value.trim(),
-    department: document.getElementById('teacher-department').value.trim(),
-    phone: document.getElementById('teacher-phone').value.trim(),
-    createdAt: new Date().toISOString()
+    department: document.getElementById('teacher-department').value.trim() || '-',
+    phone: document.getElementById('teacher-phone').value.trim() || '-',
+    createdAt: STATE.teachers[key]?.createdAt || new Date().toISOString()
   };
 
   STATE.teachers[key] = teacherData;
   await fbSet(`teachers/${key}`, teacherData);
+  const updatedStudents = await syncStudentAdvisorsFromTeachers({ persistToFirebase: true });
   closeModal('modal-teacher');
   renderAllViews();
-  showToast('บันทึกข้อมูลครูเรียบร้อยแล้ว', 'success');
+  showToast(
+    updatedStudents > 0
+      ? `บันทึกข้อมูลครูและอัปเดตครูที่ปรึกษาให้นักเรียน ${updatedStudents} คนเรียบร้อยแล้ว`
+      : 'บันทึกข้อมูลครูเรียบร้อยแล้ว',
+    'success'
+  );
 }
 
 async function deleteTeacher(key) {
@@ -2217,8 +2368,9 @@ async function deleteTeacher(key) {
   if (!ok) return;
   delete STATE.teachers[key];
   await fbDelete(`teachers/${key}`);
+  await syncStudentAdvisorsFromTeachers({ persistToFirebase: true });
   renderAllViews();
-  showToast('ลบข้อมูลครูเรียบร้อยแล้ว', 'info');
+  showToast('ลบข้อมูลครูและอัปเดตห้องที่ปรึกษาเรียบร้อยแล้ว', 'info');
 }
 
 // --- CSV Bulk Import for Teachers ---
@@ -2397,8 +2549,7 @@ function parseSingleTeacherCSVText(text, defaultPosition) {
     }
 
     const finalPos = posVal || defaultPosition || 'ครู';
-    const autoAdvisor = !deptVal ? findAdvisorClassroomsForTeacher(nameVal) : '';
-    const finalDept = deptVal || autoAdvisor || '-';
+    const finalDept = deptVal || '-';
     const finalPhone = phoneVal || '-';
 
     rows.push({
@@ -2536,12 +2687,16 @@ async function confirmTeacherCSVImport() {
   });
 
   await fbPatch('teachers', STATE.teachers);
+  const syncedStudentCount = await syncStudentAdvisorsFromTeachers({ persistToFirebase: true });
 
   btn.disabled = false;
   btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>ยืนยันนำเข้าข้อมูลครู</span>';
   closeModal('modal-teacher-csv-import');
   renderAllViews();
-  showToast(`นำเข้าข้อมูลครูสำเร็จ! (เพิ่มใหม่ ${addedCount} ท่าน, อัปเดต ${updatedCount} ท่าน)`, 'success');
+  showToast(
+    `นำเข้าข้อมูลครูสำเร็จ! (เพิ่มใหม่ ${addedCount} ท่าน, อัปเดต ${updatedCount} ท่าน${syncedStudentCount > 0 ? `, ซิงค์ครูที่ปรึกษานักเรียน ${syncedStudentCount} คน` : ''})`,
+    'success'
+  );
 }
 
 function downloadSampleTeacherCSV() {
