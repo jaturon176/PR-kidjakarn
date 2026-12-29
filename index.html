@@ -20,7 +20,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     // Cache-bust bucket: instant update per release + 1-minute bucket for fast navigation
-    window.__V = 'r8_' + Math.floor(Date.now() / 60000);
+    window.__V = 'r9_' + Math.floor(Date.now() / 60000);
     // Pre-compiled Tailwind (tailwind.css). If it ever fails to load, fall back to the Tailwind CDN.
     document.write('<link rel="stylesheet" href="tailwind.css?v=' + __V + '" onerror="var s=document.createElement(\'script\');s.src=\'https://cdn.tailwindcss.com\';document.head.appendChild(s)" />');
     document.write('<link rel="stylesheet" href="styles.css?v=' + __V + '" />');
@@ -1718,6 +1718,45 @@
           <i data-lucide="check-circle-2" class="w-4 h-4"></i>
           <span>ยืนยันนำเข้าข้อมูลพฤติกรรม</span>
         </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 13. GENERATED REPORT DOCUMENT PREVIEW MODAL -->
+  <dialog id="modal-behavior-report-doc" class="app-modal report-doc-modal">
+    <div class="flex flex-col max-h-[92vh]">
+      <!-- Sticky Toolbar -->
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-blue-600/30 border border-blue-400/30 text-amber-300 flex items-center justify-center shrink-0">
+            <i data-lucide="file-bar-chart-2" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-sm sm:text-base font-bold leading-tight">เอกสารรายงานสรุปพฤติกรรมและแผนภูมิ (Report Preview)</h3>
+            <p id="report-modal-subtitle" class="text-xs text-blue-200"></p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="exportBehaviorReportCSV()"
+            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>ดาวน์โหลด CSV (Excel)</span>
+          </button>
+          <button type="button" onclick="printBehaviorReport()"
+            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            <span>พิมพ์ A4 / บันทึกเป็น PDF</span>
+          </button>
+          <button type="button" onclick="closeModal('modal-behavior-report-doc')"
+            class="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/10" title="ปิดหน้าต่าง">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- A4-Style Scrollable Report Document Preview -->
+      <div class="p-4 sm:p-6 bg-slate-100 overflow-y-auto flex-1">
+        <div id="modal-behavior-report-doc-body" class="max-w-4xl mx-auto space-y-5"></div>
       </div>
     </div>
   </dialog>

@@ -433,3 +433,11 @@ dialog.app-modal[open]::backdrop {
   display: block;
   border-radius: 0.5rem;
 }
+
+/* Wide A4-style Report Document Preview Modal */
+dialog.app-modal.report-doc-modal {
+  max-width: 980px;
+}
+#modal-behavior-report-doc-body .print-only {
+  display: block !important;
+}

@@ -905,7 +905,7 @@ function updatePageHeader(page) {
       title: 'ระบบบันทึกพฤติกรรมและรายงานสถิติรายวัน',
       sub: 'ดูพฤติกรรมรายวัน นำเข้าไฟล์ CSV สถิติ สร้างรายงานแผนภูมิสรุปผล และบัญชีรายชื่อนักเรียนที่กระทำผิด',
       actions: isTeacher ? `
-        <button type="button" onclick="openReportFromCurrentBehaviorFilter()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+        <button type="button" onclick="handleGenerateReportClick()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
           <i data-lucide="pie-chart" class="w-4 h-4"></i>
           <span>สร้าง Report & แผนภูมิ</span>
         </button>
@@ -1556,6 +1556,39 @@ function openReportFromCurrentBehaviorFilter() {
   switchBehaviorSubView('report');
 }
 
+function handleGenerateReportClick() {
+  // If user is currently on the daily list tab, copy its filters to the report first;
+  // If user is ALREADY on the report tab, preserve the filters they already selected on the report tab!
+  if (STATE.behaviorSubView !== 'report') {
+    openReportFromCurrentBehaviorFilter();
+  } else {
+    renderBehaviorReportView();
+  }
+  openBehaviorReportPreviewModal();
+}
+
+function openBehaviorReportPreviewModal() {
+  const sourceEl = document.getElementById('behavior-printable-report');
+  const targetBody = document.getElementById('modal-behavior-report-doc-body');
+  const subTitleEl = document.getElementById('report-modal-subtitle');
+  if (!sourceEl || !targetBody) return;
+
+  const { list, periodLabel } = getFilteredReportBehaviors();
+  if (subTitleEl) {
+    subTitleEl.textContent = `${periodLabel} • รวม ${list.length} รายการ`;
+  }
+
+  // Clone rendered report document into the preview modal (removing duplicate IDs inside clone)
+  const clone = sourceEl.cloneNode(true);
+  clone.removeAttribute('id');
+  clone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+  targetBody.innerHTML = '';
+  targetBody.appendChild(clone);
+
+  openModal('modal-behavior-report-doc');
+  lucide.createIcons();
+}
+
 function populateBehaviorRecordedDateDropdowns() {
   const recorded = getRecordedBehaviorDatesMap();
   const listPick = document.getElementById('behavior-recorded-dates');
@@ -2179,12 +2212,13 @@ function renderBehaviorReportView() {
 }
 
 function printBehaviorReport() {
+  closeModal('modal-behavior-report-doc');
   if (STATE.behaviorSubView !== 'report') {
     switchBehaviorSubView('report');
   } else {
     renderBehaviorReportView();
   }
-  setTimeout(() => window.print(), 120);
+  setTimeout(() => window.print(), 150);
 }
 
 function csvEscapeCell(val) {
