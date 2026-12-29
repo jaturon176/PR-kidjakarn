@@ -11,16 +11,18 @@
   <!-- Google Fonts: Prompt & Sarabun -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
   <meta name="theme-color" content="#1e3a8a" />
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
   <!-- Lucide Icons (pinned version = stable icon names + cacheable) -->
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
   <!-- Lightweight QR Code Generator for Student Leave Pass -->
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <!-- High-DPI DOM-to-PNG Exporter for Sharing Reports to School LINE Group -->
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
   <script>
     // Cache-bust bucket: instant update per release + 1-minute bucket for fast navigation
-    window.__V = 'r9_' + Math.floor(Date.now() / 60000);
+    window.__V = 'r10_' + Math.floor(Date.now() / 60000);
     // Pre-compiled Tailwind (tailwind.css). If it ever fails to load, fall back to the Tailwind CDN.
     document.write('<link rel="stylesheet" href="tailwind.css?v=' + __V + '" onerror="var s=document.createElement(\'script\');s.src=\'https://cdn.tailwindcss.com\';document.head.appendChild(s)" />');
     document.write('<link rel="stylesheet" href="styles.css?v=' + __V + '" />');
@@ -690,6 +692,11 @@
                 </select>
               </div>
               <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="downloadBehaviorReportImage(this)"
+                  class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+                  <i data-lucide="image-down" class="w-4 h-4"></i>
+                  <span>ดาวน์โหลดเป็นรูปภาพ (ส่ง LINE)</span>
+                </button>
                 <button type="button" onclick="exportBehaviorReportCSV()"
                   class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs">
                   <i data-lucide="download" class="w-4 h-4"></i>
@@ -1737,6 +1744,11 @@
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="downloadBehaviorReportImage(this)"
+            class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="image-down" class="w-4 h-4"></i>
+            <span>บันทึกรูปภาพ (ส่ง LINE)</span>
+          </button>
           <button type="button" onclick="exportBehaviorReportCSV()"
             class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5">
             <i data-lucide="download" class="w-4 h-4"></i>

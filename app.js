@@ -1852,10 +1852,10 @@ function renderSvgDonutChart(items, total) {
     .map(item => {
       const pct = ((item.count / total) * 100).toFixed(1).replace(/\.0$/, '');
       return `
-        <div class="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 last:border-0">
-          <div class="flex items-center gap-2 min-w-0">
+        <div class="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-slate-100 last:border-0">
+          <div class="flex items-center gap-2">
             <span class="w-3 h-3 rounded-sm shrink-0" style="background:${item.color}"></span>
-            <span class="font-semibold text-slate-800 truncate">${escapeHtml(item.label)}</span>
+            <span class="font-semibold text-slate-800">${escapeHtml(item.label)}</span>
           </div>
           <div class="font-bold text-slate-900 shrink-0">${item.count} ครั้ง <span class="text-slate-400 font-normal">(${pct}%)</span></div>
         </div>
@@ -1864,8 +1864,8 @@ function renderSvgDonutChart(items, total) {
     .join('');
 
   return `
-    <div class="flex flex-col sm:flex-row items-center gap-5">
-      <div class="relative w-40 h-40 shrink-0">
+    <div class="flex flex-col sm:flex-row items-center gap-4">
+      <div class="relative w-32 h-32 shrink-0">
         <svg viewBox="0 0 42 42" class="w-full h-full">
           <circle cx="21" cy="21" r="15.9155" fill="transparent" stroke="#f1f5f9" stroke-width="5.2"></circle>
           ${segmentsSvg}
@@ -1875,7 +1875,7 @@ function renderSvgDonutChart(items, total) {
           <span class="text-[11px] text-slate-500 font-medium mt-0.5">ครั้งทั้งหมด</span>
         </div>
       </div>
-      <div class="flex-1 w-full space-y-1">${legendHtml}</div>
+      <div class="flex-1 w-full space-y-0.5">${legendHtml}</div>
     </div>
   `;
 }
@@ -2219,6 +2219,100 @@ function printBehaviorReport() {
     renderBehaviorReportView();
   }
   setTimeout(() => window.print(), 150);
+}
+
+async function downloadBehaviorReportImage(triggerBtn = null) {
+  if (typeof window.htmlToImage === 'undefined') {
+    showToast('กำลังโหลดตัวสร้างไฟล์รูปภาพ กรุณาลองอีกครั้งในอีกสักครู่', 'warning');
+    return;
+  }
+
+  // Ensure report DOM is freshly rendered with current filters
+  renderBehaviorReportView();
+  const sourceEl = document.getElementById('behavior-printable-report');
+  if (!sourceEl) return;
+
+  const { periodLabel } = getFilteredReportBehaviors();
+  const originalHtml = triggerBtn ? triggerBtn.innerHTML : '';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.innerHTML = '<span>กำลังสร้างไฟล์รูปภาพ...</span>';
+  }
+
+  // Mount an unclipped 1000px-wide desktop capture stage so charts & tables render cleanly even from mobile
+  const clipHost = document.createElement('div');
+  clipHost.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:-1;';
+
+  const stage = document.createElement('div');
+  stage.style.cssText =
+    "width:1000px;padding:28px;background:#f1f5f9;font-family:'Prompt','Sarabun',sans-serif;color:#0f172a;";
+
+  const clone = sourceEl.cloneNode(true);
+  clone.removeAttribute('id');
+  clone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+  // Hide paper-only dotted signature block in LINE share image and expand table overflow
+  clone.querySelectorAll('.print-only').forEach(el => el.remove());
+  clone.querySelectorAll('.table-container').forEach(el => {
+    el.style.overflow = 'visible';
+  });
+
+  // Add clean school credit footer for LINE sharing
+  const footerCredit = document.createElement('div');
+  footerCredit.style.cssText =
+    'margin-top:16px;padding:12px 18px;border-radius:14px;background:#1e3a8a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;';
+  footerCredit.innerHTML = `
+    <span>ระบบสารสนเทศงานกิจการนักเรียน • โรงเรียนพนมดงรักวิทยา</span>
+    <span style="color:#fde68a;">${escapeHtml(periodLabel)}</span>
+  `;
+  clone.appendChild(footerCredit);
+
+  stage.appendChild(clone);
+  clipHost.appendChild(stage);
+  document.body.appendChild(clipHost);
+
+  try {
+    // Wait one frame for browser layout & fonts
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
+    }
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    const captureOpts = {
+      pixelRatio: 2,
+      backgroundColor: '#f1f5f9',
+      width: stage.scrollWidth || 1000,
+      height: stage.scrollHeight,
+      cacheBust: false
+    };
+
+    let dataUrl;
+    try {
+      dataUrl = await window.htmlToImage.toPng(stage, captureOpts);
+    } catch (fontErr) {
+      console.warn('Retrying PNG export with skipFonts fallback:', fontErr);
+      dataUrl = await window.htmlToImage.toPng(stage, { ...captureOpts, skipFonts: true });
+    }
+
+    const safeFileLabel = periodLabel.replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `รายงานพฤติกรรม_${safeFileLabel || 'พนมดงรักวิทยา'}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    showToast('ดาวน์โหลดไฟล์รูปภาพรายงานเรียบร้อย! นำไปส่งในกลุ่ม LINE ได้เลย', 'success');
+  } catch (err) {
+    console.error('Report PNG export failed:', err);
+    showToast('ไม่สามารถสร้างไฟล์รูปภาพได้ กรุณาลองใช้ปุ่มพิมพ์ / บันทึก PDF', 'danger');
+  } finally {
+    clipHost.remove();
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.innerHTML = originalHtml;
+      lucide.createIcons();
+    }
+  }
 }
 
 function csvEscapeCell(val) {
