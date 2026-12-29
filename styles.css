@@ -187,13 +187,44 @@ table.data-table tbody tr:hover {
   background-color: #f8fafc;
 }
 
-/* Print Styles for Probation / Leave Slips */
+/* Print Styles for Official Behavior Reports, Probation & Leave Slips */
+.print-only {
+  display: none;
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
   .no-print {
     display: none !important;
   }
-  body {
-    background: #fff;
+  .print-only {
+    display: block !important;
+  }
+  html, body, #app-view, #app-view main {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .table-container {
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+  .report-chart-card,
+  table.data-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }
 

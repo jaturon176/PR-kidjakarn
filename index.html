@@ -20,7 +20,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     // Cache-bust bucket: instant update per release + 1-minute bucket for fast navigation
-    window.__V = 'r7_' + Math.floor(Date.now() / 60000);
+    window.__V = 'r8_' + Math.floor(Date.now() / 60000);
     // Pre-compiled Tailwind (tailwind.css). If it ever fails to load, fall back to the Tailwind CDN.
     document.write('<link rel="stylesheet" href="tailwind.css?v=' + __V + '" onerror="var s=document.createElement(\'script\');s.src=\'https://cdn.tailwindcss.com\';document.head.appendChild(s)" />');
     document.write('<link rel="stylesheet" href="styles.css?v=' + __V + '" />');
@@ -497,31 +497,297 @@
         </div>
       </section>
 
-      <!-- 5. BEHAVIOR LOG SECTION -->
+      <!-- 5. BEHAVIOR LOG & DAILY REPORT SECTION -->
       <section id="view-behaviors" class="hidden space-y-5 animate-fade">
-        <!-- Quick Filter Pills for Common Offenses -->
-        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
-          <div class="flex flex-col sm:flex-row gap-3 items-center justify-between">
-            <div class="relative w-full sm:w-80">
-              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-              <input type="text" id="behavior-search" oninput="debouncedRender()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, สถานที่..."
-                class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
-            </div>
-            <select id="behavior-type-filter" onchange="renderBehaviorsView()"
-              class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none w-full sm:w-auto">
-              <option value="">ทุกประเภทพฤติกรรม</option>
-              <option value="หนีเรียน">หนีเรียน / ออกนอกห้องเรียนโดยไม่ขออนุญาต</option>
-              <option value="สูบบุหรี่">สูบบุหรี่ / บุหรี่ไฟฟ้า</option>
-              <option value="เสพยาบ้า">เสพยาบ้า / สารเสพติดให้โทษ</option>
-              <option value="ดื่มน้ำกระท่อม">ดื่มน้ำกระท่อม / เครื่องดื่มมึนเมา</option>
-              <option value="ทะเลาะวิวาท">ทะเลาะวิวาท / ก่อความวุ่นวาย</option>
-              <option value="ระเบียบการแต่งกาย">ผิดระเบียบการแต่งกาย / ทรงผม</option>
-              <option value="อื่นๆ">พฤติกรรมอื่นๆ</option>
-            </select>
-          </div>
+        <!-- Sub-navigation Tabs: Daily Behavior Log vs Visual Report -->
+        <div class="bg-white p-2 rounded-2xl border border-slate-200/80 inline-flex flex-wrap gap-1.5 shadow-2xs no-print" role="tablist">
+          <button type="button" id="tab-behavior-list" onclick="switchBehaviorSubView('list')"
+            class="px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition bg-blue-700 text-white shadow-xs">
+            <i data-lucide="calendar-days" class="w-4 h-4"></i>
+            <span>ดูพฤติกรรมรายวัน / รายการทั้งหมด</span>
+          </button>
+          <button type="button" id="tab-behavior-report" onclick="switchBehaviorSubView('report')"
+            class="px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition text-slate-600 hover:bg-slate-100">
+            <i data-lucide="pie-chart" class="w-4 h-4"></i>
+            <span>รายงานสรุปแผนภูมิ & รายชื่อผู้กระทำผิด (Report)</span>
+          </button>
         </div>
 
-        <div id="behaviors-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        <!-- SUBVIEW A: DAILY BEHAVIOR LIST -->
+        <div id="behavior-list-subview" class="space-y-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3.5">
+            <!-- Row 1: Daily Date Navigator & Quick Date Presets -->
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5 mr-1">
+                  <i data-lucide="calendar" class="w-4 h-4 text-blue-700"></i>
+                  <span>เลือกดูรายวัน:</span>
+                </span>
+                <button type="button" onclick="stepBehaviorFilterDate(-1)" class="p-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700" title="วันก่อนหน้า">
+                  <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <input type="date" id="behavior-date-filter" onchange="onBehaviorDateInputChange()"
+                  class="px-3 py-1.5 rounded-xl border border-slate-300 text-sm bg-white outline-none font-medium text-slate-800" />
+                <button type="button" onclick="stepBehaviorFilterDate(1)" class="p-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700" title="วันถัดไป">
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="setBehaviorDatePreset('today')"
+                  class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold border border-blue-200">
+                  วันนี้
+                </button>
+                <button type="button" onclick="setBehaviorDatePreset('latest')"
+                  class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold border border-amber-200">
+                  วันล่าสุดที่มีข้อมูล
+                </button>
+                <button type="button" onclick="setBehaviorDatePreset('all')"
+                  class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+                  ดูทุกวัน
+                </button>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <select id="behavior-recorded-dates" onchange="onBehaviorRecordedDatePick(this.value)"
+                  class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-slate-50 text-slate-700 font-medium outline-none w-full sm:w-auto">
+                  <option value="">📅 เลือกจากวันที่มีบันทึกในระบบ...</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Row 2: Search, Category, Grade Filters -->
+            <div class="flex flex-col sm:flex-row flex-wrap gap-3 items-center justify-between">
+              <div class="relative w-full sm:w-80">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="behavior-search" oninput="debouncedRender()" placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน, วิชา/สถานที่..."
+                  class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
+              </div>
+              <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <select id="behavior-grade-filter" onchange="renderBehaviorsView()"
+                  class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                  <option value="">ทุกระดับชั้น</option>
+                  <option value="ม.1">ม.1</option>
+                  <option value="ม.2">ม.2</option>
+                  <option value="ม.3">ม.3</option>
+                  <option value="ม.4">ม.4</option>
+                  <option value="ม.5">ม.5</option>
+                  <option value="ม.6">ม.6</option>
+                  <option value="ปวช.1">ปวช.1</option>
+                  <option value="ปวช.2">ปวช.2</option>
+                  <option value="ปวช.3">ปวช.3</option>
+                </select>
+                <select id="behavior-type-filter" onchange="renderBehaviorsView()"
+                  class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none w-full sm:w-auto">
+                  <option value="">ทุกประเภทพฤติกรรม</option>
+                  <option value="หนีเรียน">หนีเรียน / ออกนอกห้องเรียน</option>
+                  <option value="สูบบุหรี่">สูบบุหรี่ / บุหรี่ไฟฟ้า</option>
+                  <option value="เสพยาบ้า">เสพยาบ้า / สารเสพติดให้โทษ</option>
+                  <option value="ดื่มน้ำกระท่อม">ดื่มน้ำกระท่อม / เครื่องดื่มมึนเมา</option>
+                  <option value="ทะเลาะวิวาท">ทะเลาะวิวาท / ก่อความวุ่นวาย</option>
+                  <option value="ระเบียบการแต่งกาย">ผิดระเบียบการแต่งกาย / ทรงผม</option>
+                  <option value="อื่นๆ">พฤติกรรมอื่นๆ</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Daily Summary Strip -->
+          <div id="behavior-daily-summary" class="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white p-4 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"></div>
+
+          <!-- Behavior Cards Grid -->
+          <div id="behaviors-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+
+        <!-- SUBVIEW B: VISUAL CHARTS & OFFENDING STUDENTS REPORT -->
+        <div id="behavior-report-subview" class="hidden space-y-5">
+          <!-- Report Filter & Export Controls (Hidden when printing) -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3.5 no-print">
+            <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-1">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">ช่วงเวลารายงาน</label>
+                  <select id="report-period-mode" onchange="onReportPeriodModeChange()"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                    <option value="daily">รายวัน (เลือกวัน)</option>
+                    <option value="range">ช่วงวันที่ (ตั้งแต่ - ถึง)</option>
+                    <option value="monthly">รายเดือน</option>
+                    <option value="all">ข้อมูลทั้งหมดทุกวัน</option>
+                  </select>
+                </div>
+
+                <!-- Dynamic Date Inputs based on Period Mode -->
+                <div id="report-date-daily-wrap">
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">เลือกวันที่รายงาน</label>
+                  <input type="date" id="report-single-date" onchange="renderBehaviorReportView()"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none" />
+                </div>
+
+                <div id="report-date-range-wrap" class="hidden sm:col-span-2 grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">ตั้งแต่วันที่</label>
+                    <input type="date" id="report-start-date" onchange="renderBehaviorReportView()"
+                      class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">ถึงวันที่</label>
+                    <input type="date" id="report-end-date" onchange="renderBehaviorReportView()"
+                      class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none" />
+                  </div>
+                </div>
+
+                <div id="report-date-month-wrap" class="hidden">
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">เลือกเดือน</label>
+                  <input type="month" id="report-month" onchange="renderBehaviorReportView()"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none" />
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">ระดับชั้น</label>
+                  <select id="report-grade-filter" onchange="renderBehaviorReportView()"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                    <option value="">ทุกระดับชั้น</option>
+                    <option value="ม.1">ม.1</option>
+                    <option value="ม.2">ม.2</option>
+                    <option value="ม.3">ม.3</option>
+                    <option value="ม.4">ม.4</option>
+                    <option value="ม.5">ม.5</option>
+                    <option value="ม.6">ม.6</option>
+                    <option value="ปวช.1">ปวช.1</option>
+                    <option value="ปวช.2">ปวช.2</option>
+                    <option value="ปวช.3">ปวช.3</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">ประเภทพฤติกรรม</label>
+                  <select id="report-type-filter" onchange="renderBehaviorReportView()"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                    <option value="">ทุกประเภทพฤติกรรม</option>
+                    <option value="หนีเรียน">หนีเรียน</option>
+                    <option value="สูบบุหรี่">สูบบุหรี่ / บุหรี่ไฟฟ้า</option>
+                    <option value="เสพยาบ้า">เสพยาบ้า / สารเสพติด</option>
+                    <option value="ดื่มน้ำกระท่อม">ดื่มน้ำกระท่อม</option>
+                    <option value="ทะเลาะวิวาท">ทะเลาะวิวาท</option>
+                    <option value="ระเบียบการแต่งกาย">ผิดระเบียบการแต่งกาย</option>
+                    <option value="อื่นๆ">อื่นๆ</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">รูปแบบตารางรายชื่อ</label>
+                  <select id="report-table-mode" onchange="renderBehaviorReportView()"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                    <option value="incidents">แยกรายครั้ง / รายคาบทั้งหมด</option>
+                    <option value="students">สรุปรวมรายบุคคล (นับครั้งสะสม)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="report-quick-recorded-date" onchange="onReportQuickDatePick(this.value)"
+                  class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-slate-50 text-slate-700 font-medium outline-none">
+                  <option value="">⚡ เลือกด่วนจากวันที่มีข้อมูลบันทึก...</option>
+                </select>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="exportBehaviorReportCSV()"
+                  class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+                  <i data-lucide="download" class="w-4 h-4"></i>
+                  <span>ส่งออกตาราง CSV (Excel)</span>
+                </button>
+                <button type="button" onclick="printBehaviorReport()"
+                  class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+                  <i data-lucide="printer" class="w-4 h-4"></i>
+                  <span>พิมพ์รายงาน / บันทึก PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- PRINTABLE OFFICIAL REPORT SHEET -->
+          <div id="behavior-printable-report" class="space-y-5">
+            <!-- Official Report Title Banner -->
+            <div class="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
+                <div class="flex items-center gap-3.5">
+                  <div class="w-14 h-14 rounded-2xl bg-blue-900 text-amber-300 flex items-center justify-center shrink-0 shadow-xs">
+                    <i data-lucide="graduation-cap" class="w-8 h-8"></i>
+                  </div>
+                  <div>
+                    <h2 class="text-lg sm:text-xl font-bold text-slate-900">รายงานสรุปสถิติพฤติกรรมและการกระทำผิดของนักเรียน</h2>
+                    <p class="text-sm font-semibold text-blue-900">งานกิจการนักเรียน โรงเรียนพนมดงรักวิทยา</p>
+                    <p id="report-period-subtitle" class="text-xs text-slate-600 mt-0.5"></p>
+                  </div>
+                </div>
+                <div class="text-left sm:text-right text-xs text-slate-500 space-y-0.5">
+                  <div id="report-filter-tags" class="font-semibold text-slate-700"></div>
+                  <div id="report-generated-meta"></div>
+                </div>
+              </div>
+
+              <!-- 4 Report KPI Summary Boxes -->
+              <div id="report-kpi-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 pt-4"></div>
+            </div>
+
+            <!-- Charts Grid (SVG Donut + Top Classrooms Bar + Subject/Daily Trend Bar) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <!-- Chart 1: Donut Chart by Offense Category -->
+              <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs report-chart-card">
+                <h3 class="font-bold text-slate-900 text-sm mb-1">แผนภูมิสัดส่วนแยกตามประเภทพฤติกรรม</h3>
+                <p class="text-xs text-slate-500 mb-4">เปรียบเทียบจำนวนครั้งและร้อยละของแต่ละฐานความผิด</p>
+                <div id="report-chart-category"></div>
+              </div>
+
+              <!-- Chart 2: Bar Chart by Top Classrooms -->
+              <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs report-chart-card">
+                <h3 class="font-bold text-slate-900 text-sm mb-1">แผนภูมิห้องเรียนที่พบการกระทำผิดสูงสุด</h3>
+                <p class="text-xs text-slate-500 mb-4">จัดอันดับห้องเรียนที่มีจำนวนครั้งการกระทำผิดในช่วงเวลาที่เลือก</p>
+                <div id="report-chart-classrooms"></div>
+              </div>
+
+              <!-- Chart 3: Bar Chart by Subject/Location (Daily) or Date Trend (Multi-day) -->
+              <div class="lg:col-span-12 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs report-chart-card">
+                <h3 id="report-chart-third-title" class="font-bold text-slate-900 text-sm mb-1">แผนภูมิสรุปรายวิชา / สถานที่เกิดเหตุ</h3>
+                <p id="report-chart-third-sub" class="text-xs text-slate-500 mb-4">แสดงความถี่แยกตามรายวิชา คาบเรียน หรือจุดเกิดเหตุ</p>
+                <div id="report-chart-third"></div>
+              </div>
+            </div>
+
+            <!-- Offending Students List Table -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 id="report-students-table-title" class="font-bold text-slate-900 text-base">บัญชีรายชื่อนักเรียนที่กระทำผิด</h3>
+                  <p id="report-students-table-sub" class="text-xs text-slate-500">แสดงรายละเอียดนักเรียน ห้องเรียน ครูที่ปรึกษา และคะแนนความประพฤติคงเหลือ</p>
+                </div>
+                <span id="report-table-count-badge" class="badge badge-danger self-start sm:self-auto">0 รายการ</span>
+              </div>
+
+              <div class="table-container">
+                <table class="data-table text-xs sm:text-sm">
+                  <thead id="report-students-thead"></thead>
+                  <tbody id="report-students-tbody"></tbody>
+                </table>
+              </div>
+
+              <!-- Official Signature Section (Visible when printing A4 / PDF) -->
+              <div class="print-only pt-10 pb-4">
+                <div class="grid grid-cols-2 gap-8 text-center text-xs text-slate-800">
+                  <div class="space-y-6">
+                    <div>ลงชื่อ..........................................................ผู้รายงาน</div>
+                    <div id="report-sign-reporter">(..........................................................)</div>
+                    <div>เจ้าหน้าที่งานกิจการนักเรียน</div>
+                  </div>
+                  <div class="space-y-6">
+                    <div>ลงชื่อ..........................................................ผู้ตรวจรายงาน</div>
+                    <div>(..........................................................)</div>
+                    <div>หัวหน้างานกิจการนักเรียน โรงเรียนพนมดงรักวิทยา</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- 6. PROBATION SECTION -->

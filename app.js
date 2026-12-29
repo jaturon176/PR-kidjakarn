@@ -199,6 +199,7 @@ const INITIAL_SEED_DATA = {
 const STATE = {
   currentUser: null, // { role: 'teacher'|'student', id, name, position, key }
   currentPage: 'dashboard',
+  behaviorSubView: 'list', // 'list' | 'report'
   pendingApproveLeaveKey: null,
   activeQrLeaveKey: null,
   activeApproveLeaveKey: null,
@@ -901,9 +902,13 @@ function updatePageHeader(page) {
       `
     },
     behaviors: {
-      title: 'ระบบบันทึกพฤติกรรมและการกระทำผิด',
-      sub: 'บันทึกพฤติกรรม (หนีเรียน สูบบุหรี่ เสพยาบ้า ดื่มน้ำกระท่อม ฯลฯ) นำเข้าไฟล์ CSV สถิติ หรืออัปโหลดรูปหลักฐานไปยัง Cloudinary',
+      title: 'ระบบบันทึกพฤติกรรมและรายงานสถิติรายวัน',
+      sub: 'ดูพฤติกรรมรายวัน นำเข้าไฟล์ CSV สถิติ สร้างรายงานแผนภูมิสรุปผล และบัญชีรายชื่อนักเรียนที่กระทำผิด',
       actions: isTeacher ? `
+        <button type="button" onclick="openReportFromCurrentBehaviorFilter()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="pie-chart" class="w-4 h-4"></i>
+          <span>สร้าง Report & แผนภูมิ</span>
+        </button>
         <button type="button" onclick="openBehaviorCSVImportModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
           <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
           <span>นำเข้าไฟล์ CSV</span>
@@ -1410,28 +1415,244 @@ function renderLeavesView() {
   lucide.createIcons();
 }
 
-// 5. RENDER BEHAVIORS GRID
+// 5. RENDER BEHAVIORS GRID & DAILY REPORT
+const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const THAI_MONTHS_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+const THAI_DAYS_FULL = ['วันอาทิตย์', 'วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์'];
+
+const CATEGORY_CHART_COLORS = {
+  'หนีเรียน': '#2563eb',
+  'สูบบุหรี่': '#f97316',
+  'ดื่มน้ำกระท่อม': '#059669',
+  'เสพยาบ้า': '#dc2626',
+  'ทะเลาะวิวาท': '#9333ea',
+  'ระเบียบการแต่งกาย': '#0ea5e9',
+  'อื่นๆ': '#64748b'
+};
+
+function formatThaiDateFull(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dayName = THAI_DAYS_FULL[dt.getDay()] || '';
+  const monthName = THAI_MONTHS_FULL[m - 1] || '';
+  return `${dayName}ที่ ${d} ${monthName} พ.ศ. ${y + 543}`;
+}
+
+function formatThaiDateShort(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return `${d} ${THAI_MONTHS_SHORT[m - 1] || ''} ${(y + 543) % 100}`;
+}
+
+function getRecordedBehaviorDatesMap() {
+  const countsByDate = {};
+  Object.values(STATE.behaviors).forEach(b => {
+    const d = String(b?.date || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      countsByDate[d] = (countsByDate[d] || 0) + 1;
+    }
+  });
+  return Object.entries(countsByDate).sort(([a], [b]) => b.localeCompare(a));
+}
+
+function extractGradeFromStudentClass(studentClass) {
+  const raw = String(studentClass || '').trim();
+  if (!raw || raw === '-') return '';
+  return raw.split('/')[0].trim();
+}
+
+function switchBehaviorSubView(mode) {
+  STATE.behaviorSubView = mode === 'report' ? 'report' : 'list';
+  const listEl = document.getElementById('behavior-list-subview');
+  const reportEl = document.getElementById('behavior-report-subview');
+  const tabList = document.getElementById('tab-behavior-list');
+  const tabReport = document.getElementById('tab-behavior-report');
+
+  if (listEl) listEl.classList.toggle('hidden', STATE.behaviorSubView !== 'list');
+  if (reportEl) reportEl.classList.toggle('hidden', STATE.behaviorSubView !== 'report');
+
+  if (tabList && tabReport) {
+    if (STATE.behaviorSubView === 'list') {
+      tabList.className = 'px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition bg-blue-700 text-white shadow-xs';
+      tabReport.className = 'px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition text-slate-600 hover:bg-slate-100';
+    } else {
+      tabReport.className = 'px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition bg-blue-700 text-white shadow-xs';
+      tabList.className = 'px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition text-slate-600 hover:bg-slate-100';
+    }
+  }
+
+  renderBehaviorsView();
+}
+
+function stepBehaviorFilterDate(deltaDays) {
+  const input = document.getElementById('behavior-date-filter');
+  if (!input) return;
+  let baseStr = input.value;
+  if (!baseStr) {
+    const recorded = getRecordedBehaviorDatesMap();
+    baseStr = recorded.length > 0 ? recorded[0][0] : new Date().toISOString().slice(0, 10);
+  }
+  const [y, m, d] = baseStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  const nextIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  input.value = nextIso;
+  renderBehaviorsView();
+}
+
+function setBehaviorDatePreset(preset) {
+  const input = document.getElementById('behavior-date-filter');
+  if (!input) return;
+  if (preset === 'today') {
+    input.value = new Date().toISOString().slice(0, 10);
+  } else if (preset === 'latest') {
+    const recorded = getRecordedBehaviorDatesMap();
+    input.value = recorded.length > 0 ? recorded[0][0] : new Date().toISOString().slice(0, 10);
+  } else {
+    input.value = '';
+  }
+  renderBehaviorsView();
+}
+
+function onBehaviorDateInputChange() {
+  renderBehaviorsView();
+}
+
+function onBehaviorRecordedDatePick(dateVal) {
+  const input = document.getElementById('behavior-date-filter');
+  if (input) {
+    input.value = dateVal || '';
+  }
+  renderBehaviorsView();
+}
+
+function openReportFromCurrentBehaviorFilter() {
+  if (STATE.currentPage !== 'behaviors') {
+    navigateTo('behaviors');
+  }
+  const listDate = document.getElementById('behavior-date-filter')?.value || '';
+  const listGrade = document.getElementById('behavior-grade-filter')?.value || '';
+  const listType = document.getElementById('behavior-type-filter')?.value || '';
+
+  const periodModeEl = document.getElementById('report-period-mode');
+  const singleDateEl = document.getElementById('report-single-date');
+  const gradeEl = document.getElementById('report-grade-filter');
+  const typeEl = document.getElementById('report-type-filter');
+
+  if (listDate) {
+    if (periodModeEl) periodModeEl.value = 'daily';
+    if (singleDateEl) singleDateEl.value = listDate;
+  } else {
+    const recorded = getRecordedBehaviorDatesMap();
+    if (periodModeEl && !singleDateEl?.value) {
+      periodModeEl.value = recorded.length > 0 ? 'daily' : 'all';
+      if (singleDateEl && recorded.length > 0) singleDateEl.value = recorded[0][0];
+    }
+  }
+  if (gradeEl) gradeEl.value = listGrade;
+  if (typeEl) typeEl.value = listType;
+
+  onReportPeriodModeChange(false);
+  switchBehaviorSubView('report');
+}
+
+function populateBehaviorRecordedDateDropdowns() {
+  const recorded = getRecordedBehaviorDatesMap();
+  const listPick = document.getElementById('behavior-recorded-dates');
+  const currentListDate = document.getElementById('behavior-date-filter')?.value || '';
+
+  if (listPick) {
+    listPick.innerHTML =
+      `<option value="">📅 วันที่มีบันทึกในระบบ (${recorded.length} วัน)...</option>` +
+      recorded
+        .map(
+          ([d, cnt]) =>
+            `<option value="${escapeHtml(d)}" ${d === currentListDate ? 'selected' : ''}>${escapeHtml(formatThaiDateShort(d))} (${cnt} รายการ)</option>`
+        )
+        .join('');
+  }
+
+  const reportPick = document.getElementById('report-quick-recorded-date');
+  const currentReportDate = document.getElementById('report-single-date')?.value || '';
+  if (reportPick) {
+    reportPick.innerHTML =
+      `<option value="">⚡ เลือกด่วนจากวันที่มีบันทึก (${recorded.length} วัน)...</option>` +
+      recorded
+        .map(
+          ([d, cnt]) =>
+            `<option value="${escapeHtml(d)}" ${d === currentReportDate ? 'selected' : ''}>${escapeHtml(formatThaiDateFull(d))} (${cnt} รายการ)</option>`
+        )
+        .join('');
+  }
+}
+
 function renderBehaviorsView() {
+  populateBehaviorRecordedDateDropdowns();
+
+  if (STATE.behaviorSubView === 'report') {
+    renderBehaviorReportView();
+    return;
+  }
+
   const search = (document.getElementById('behavior-search')?.value || '').toLowerCase().trim();
+  const dateFilter = document.getElementById('behavior-date-filter')?.value || '';
+  const gradeFilter = document.getElementById('behavior-grade-filter')?.value || '';
   const typeFilter = document.getElementById('behavior-type-filter')?.value || '';
   const isTeacher = STATE.currentUser?.role === 'teacher';
 
   const entries = Object.entries(STATE.behaviors)
     .reverse()
     .filter(([, b]) => {
+      if (!b) return false;
+      const matchDate = !dateFilter || String(b.date || '') === dateFilter;
+      const matchGrade = !gradeFilter || extractGradeFromStudentClass(b.studentClass) === gradeFilter;
       const matchType = !typeFilter || b.category === typeFilter;
       const matchSearch =
         !search ||
         String(b.studentName).toLowerCase().includes(search) ||
         String(b.studentId).toLowerCase().includes(search) ||
+        String(b.studentClass || '').toLowerCase().includes(search) ||
         String(b.location).toLowerCase().includes(search) ||
         String(b.detail).toLowerCase().includes(search);
-      return matchType && matchSearch;
+      return matchDate && matchGrade && matchType && matchSearch;
     });
+
+  // Render Daily Summary Strip
+  const summaryEl = document.getElementById('behavior-daily-summary');
+  if (summaryEl) {
+    const uniqueStudents = new Set(
+      entries.map(([, b]) => (b.studentId && b.studentId !== '-' ? b.studentId : b.studentName))
+    ).size;
+    const totalPoints = entries.reduce((acc, [, b]) => acc + Number(b.points || 0), 0);
+    const dateLabel = dateFilter ? `ประจำ${formatThaiDateFull(dateFilter)}` : 'แสดงข้อมูลรวมทุกวันในระบบ';
+
+    summaryEl.innerHTML = `
+      <div class="space-y-1">
+        <div class="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+          <i data-lucide="calendar-check-2" class="w-4 h-4"></i>
+          <span>${escapeHtml(dateLabel)}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span>การกระทำผิด <strong class="text-amber-300 text-base">${entries.length}</strong> ครั้ง</span>
+          <span class="text-white/40">•</span>
+          <span>นักเรียน <strong class="text-sky-300 text-base">${uniqueStudents}</strong> คน</span>
+          <span class="text-white/40">•</span>
+          <span>หักคะแนนรวม <strong class="text-rose-300 text-base">-${totalPoints}</strong> คะแนน</span>
+        </div>
+      </div>
+      <button type="button" onclick="openReportFromCurrentBehaviorFilter()"
+        class="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition">
+        <i data-lucide="bar-chart-3" class="w-4 h-4 text-amber-300"></i>
+        <span>ดูแผนภูมิ & รายชื่อ Report ของชุดนี้ →</span>
+      </button>
+    `;
+  }
 
   const grid = document.getElementById('behaviors-grid');
   if (entries.length === 0) {
-    grid.innerHTML = `<div class="col-span-2 bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-400">ไม่พบรายการบันทึกพฤติกรรม</div>`;
+    const emptyHint = dateFilter ? `ไม่มีรายการบันทึกพฤติกรรมใน${formatThaiDateFull(dateFilter)}` : 'ไม่พบรายการบันทึกพฤติกรรมตามเงื่อนไขที่ค้นหา';
+    grid.innerHTML = `<div class="col-span-2 bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-400">${escapeHtml(emptyHint)}</div>`;
+    lucide.createIcons();
     return;
   }
 
@@ -1443,7 +1664,7 @@ function renderBehaviorsView() {
             <span class="badge ${getBehaviorBadgeClass(b.category)}">${escapeHtml(b.category)}</span>
             <span class="text-xs font-bold text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-full">หัก ${b.points} คะแนน</span>
           </div>
-          <span class="text-xs text-slate-400">${escapeHtml(b.date)}</span>
+          <span class="text-xs font-medium text-slate-500">${escapeHtml(formatThaiDateShort(b.date))}</span>
         </div>
 
         <div class="p-4 grid grid-cols-1 sm:grid-cols-12 gap-4">
@@ -1454,7 +1675,7 @@ function renderBehaviorsView() {
             </div>
             <p class="text-sm text-slate-700 leading-relaxed">${escapeHtml(b.detail)}</p>
             <div class="text-xs text-slate-500 pt-1 space-y-0.5">
-              <div>📍 <strong>สถานที่:</strong> ${escapeHtml(b.location)}</div>
+              <div>📍 <strong>สถานที่/วิชา:</strong> ${escapeHtml(b.location)}</div>
               <div>✍️ <strong>ผู้บันทึก:</strong> ${escapeHtml(b.recordedBy || 'ครูเวรฝ่ายปกครอง')}</div>
             </div>
           </div>
@@ -1491,6 +1712,554 @@ function renderBehaviorsView() {
     </div>
   `).join('');
   lucide.createIcons();
+}
+
+// ================= BEHAVIOR REPORT (CHARTS + OFFENDING STUDENTS LIST) =================
+
+function ensureReportDateInputsInitialized() {
+  const recorded = getRecordedBehaviorDatesMap();
+  const latestDate = recorded.length > 0 ? recorded[0][0] : new Date().toISOString().slice(0, 10);
+  const earliestDate = recorded.length > 0 ? recorded[recorded.length - 1][0] : latestDate;
+
+  const singleEl = document.getElementById('report-single-date');
+  const startEl = document.getElementById('report-start-date');
+  const endEl = document.getElementById('report-end-date');
+  const monthEl = document.getElementById('report-month');
+
+  if (singleEl && !singleEl.value) singleEl.value = latestDate;
+  if (startEl && !startEl.value) startEl.value = earliestDate;
+  if (endEl && !endEl.value) endEl.value = latestDate;
+  if (monthEl && !monthEl.value) monthEl.value = latestDate.slice(0, 7);
+}
+
+function onReportPeriodModeChange(shouldRender = true) {
+  ensureReportDateInputsInitialized();
+  const mode = document.getElementById('report-period-mode')?.value || 'daily';
+  document.getElementById('report-date-daily-wrap')?.classList.toggle('hidden', mode !== 'daily');
+  document.getElementById('report-date-range-wrap')?.classList.toggle('hidden', mode !== 'range');
+  document.getElementById('report-date-month-wrap')?.classList.toggle('hidden', mode !== 'monthly');
+  if (shouldRender) renderBehaviorReportView();
+}
+
+function onReportQuickDatePick(dateVal) {
+  if (!dateVal) return;
+  const modeEl = document.getElementById('report-period-mode');
+  const singleEl = document.getElementById('report-single-date');
+  if (modeEl) modeEl.value = 'daily';
+  if (singleEl) singleEl.value = dateVal;
+  onReportPeriodModeChange(true);
+}
+
+function getFilteredReportBehaviors() {
+  ensureReportDateInputsInitialized();
+  const mode = document.getElementById('report-period-mode')?.value || 'daily';
+  const singleDate = document.getElementById('report-single-date')?.value || '';
+  const startDate = document.getElementById('report-start-date')?.value || '';
+  const endDate = document.getElementById('report-end-date')?.value || '';
+  const monthVal = document.getElementById('report-month')?.value || '';
+  const gradeFilter = document.getElementById('report-grade-filter')?.value || '';
+  const typeFilter = document.getElementById('report-type-filter')?.value || '';
+
+  const list = Object.values(STATE.behaviors).filter(b => {
+    if (!b) return false;
+    const d = String(b.date || '');
+    if (mode === 'daily' && singleDate && d !== singleDate) return false;
+    if (mode === 'range') {
+      if (startDate && d < startDate) return false;
+      if (endDate && d > endDate) return false;
+    }
+    if (mode === 'monthly' && monthVal && !d.startsWith(monthVal)) return false;
+    if (gradeFilter && extractGradeFromStudentClass(b.studentClass) !== gradeFilter) return false;
+    if (typeFilter && b.category !== typeFilter) return false;
+    return true;
+  });
+
+  // Sort chronologically, then by classroom, then by student name
+  list.sort((a, b) => {
+    const da = String(a.date || '');
+    const db = String(b.date || '');
+    if (da !== db) return db.localeCompare(da);
+    const ca = String(a.studentClass || '');
+    const cb = String(b.studentClass || '');
+    if (ca !== cb) return thCollator.compare(ca, cb);
+    return thCollator.compare(String(a.studentName || ''), String(b.studentName || ''));
+  });
+
+  let periodLabel = 'ข้อมูลทั้งหมดทุกวัน';
+  if (mode === 'daily' && singleDate) {
+    periodLabel = `ประจำ${formatThaiDateFull(singleDate)}`;
+  } else if (mode === 'range') {
+    periodLabel = `ตั้งแต่วันที่ ${formatThaiDateShort(startDate)} ถึง ${formatThaiDateShort(endDate)}`;
+  } else if (mode === 'monthly' && monthVal) {
+    const [y, m] = monthVal.split('-').map(Number);
+    periodLabel = `ประจำเดือน${THAI_MONTHS_FULL[(m || 1) - 1]} พ.ศ. ${(y || 2026) + 543}`;
+  }
+
+  return { list, mode, periodLabel, gradeFilter, typeFilter };
+}
+
+function renderSvgDonutChart(items, total) {
+  if (total === 0 || items.length === 0) {
+    return `<div class="py-10 text-center text-xs text-slate-400">ไม่มีข้อมูลสำหรับสร้างแผนภูมิในช่วงเวลานี้</div>`;
+  }
+
+  let cumulativePct = 0;
+  const segmentsSvg = items
+    .map(item => {
+      const pct = (item.count / total) * 100;
+      const dashArray = `${pct} ${100 - pct}`;
+      const dashOffset = 25 - cumulativePct;
+      cumulativePct += pct;
+      return `<circle cx="21" cy="21" r="15.9155" fill="transparent" stroke="${item.color}" stroke-width="5.2"
+        stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}"></circle>`;
+    })
+    .join('');
+
+  const legendHtml = items
+    .map(item => {
+      const pct = ((item.count / total) * 100).toFixed(1).replace(/\.0$/, '');
+      return `
+        <div class="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 last:border-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-3 h-3 rounded-sm shrink-0" style="background:${item.color}"></span>
+            <span class="font-semibold text-slate-800 truncate">${escapeHtml(item.label)}</span>
+          </div>
+          <div class="font-bold text-slate-900 shrink-0">${item.count} ครั้ง <span class="text-slate-400 font-normal">(${pct}%)</span></div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="flex flex-col sm:flex-row items-center gap-5">
+      <div class="relative w-40 h-40 shrink-0">
+        <svg viewBox="0 0 42 42" class="w-full h-full">
+          <circle cx="21" cy="21" r="15.9155" fill="transparent" stroke="#f1f5f9" stroke-width="5.2"></circle>
+          ${segmentsSvg}
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+          <span class="text-2xl font-extrabold text-slate-900 leading-none">${total}</span>
+          <span class="text-[11px] text-slate-500 font-medium mt-0.5">ครั้งทั้งหมด</span>
+        </div>
+      </div>
+      <div class="flex-1 w-full space-y-1">${legendHtml}</div>
+    </div>
+  `;
+}
+
+function renderHorizontalBarChart(items, total, barColor = '#2563eb', unitLabel = 'ครั้ง') {
+  if (total === 0 || items.length === 0) {
+    return `<div class="py-10 text-center text-xs text-slate-400">ไม่มีข้อมูลสำหรับสร้างแผนภูมิในช่วงเวลานี้</div>`;
+  }
+  const maxVal = Math.max(...items.map(i => i.count), 1);
+  return `
+    <div class="space-y-2.5">
+      ${items
+        .map(item => {
+          const widthPct = Math.max(Math.round((item.count / maxVal) * 100), 6);
+          const sharePct = ((item.count / total) * 100).toFixed(1).replace(/\.0$/, '');
+          return `
+            <div>
+              <div class="flex items-center justify-between gap-2 text-xs mb-1">
+                <div class="font-semibold text-slate-800 truncate">
+                  ${escapeHtml(item.label)}
+                  ${item.sub ? `<span class="text-[11px] font-normal text-slate-400 ml-1">(${escapeHtml(item.sub)})</span>` : ''}
+                </div>
+                <span class="font-bold text-slate-900 shrink-0">${item.count} ${unitLabel} <span class="font-normal text-slate-400">(${sharePct}%)</span></span>
+              </div>
+              <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full rounded-full" style="width:${widthPct}%; background:${item.color || barColor}"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function renderDailyVerticalTrendChart(dateItems) {
+  if (dateItems.length === 0) {
+    return `<div class="py-10 text-center text-xs text-slate-400">ไม่มีข้อมูลแนวโน้มรายวัน</div>`;
+  }
+  const maxVal = Math.max(...dateItems.map(d => d.count), 1);
+  return `
+    <div class="pt-4 pb-1 overflow-x-auto">
+      <div class="flex items-end gap-3 min-h-[170px] px-2" style="min-width:${Math.max(dateItems.length * 56, 280)}px">
+        ${dateItems
+          .map(d => {
+            const barHeightPx = Math.max(Math.round((d.count / maxVal) * 120), 10);
+            return `
+              <div class="flex-1 flex flex-col items-center justify-end gap-1.5 min-w-[44px]">
+                <span class="text-xs font-bold text-blue-900">${d.count}</span>
+                <div class="w-full max-w-[36px] rounded-t-lg" style="height:${barHeightPx}px; background:linear-gradient(180deg,#2563eb 0%,#1e3a8a 100%)"></div>
+                <span class="text-[11px] font-medium text-slate-600 whitespace-nowrap">${escapeHtml(formatThaiDateShort(d.date))}</span>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderBehaviorReportView() {
+  populateBehaviorRecordedDateDropdowns();
+  const { list, mode, periodLabel, gradeFilter, typeFilter } = getFilteredReportBehaviors();
+  const advisorMap = buildClassAdvisorMapFromTeachers();
+  const matchStudent = buildStudentMatcher();
+
+  // Header metadata
+  const subEl = document.getElementById('report-period-subtitle');
+  const tagsEl = document.getElementById('report-filter-tags');
+  const genEl = document.getElementById('report-generated-meta');
+  const signReporter = document.getElementById('report-sign-reporter');
+
+  if (subEl) subEl.textContent = periodLabel;
+  if (tagsEl) {
+    const parts = [
+      gradeFilter ? `ระดับชั้น ${gradeFilter}` : 'ทุกระดับชั้น',
+      typeFilter ? `หมวดหมู่: ${typeFilter}` : 'ทุกประเภทพฤติกรรม'
+    ];
+    tagsEl.textContent = parts.join(' • ');
+  }
+  if (genEl) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    genEl.textContent = `ออกรายงานเมื่อ ${formatThaiDateShort(todayIso)} โดย ${STATE.currentUser?.name || 'งานกิจการนักเรียน'}`;
+  }
+  if (signReporter) {
+    signReporter.textContent = `(${STATE.currentUser?.name || '..........................................................'})`;
+  }
+
+  // Enrich each behavior row with live student & advisor info
+  const enrichedRows = list.map(b => {
+    const matched = matchStudent(b.studentId !== '-' ? b.studentId : '', b.studentName, b.studentClass);
+    const st = matched ? matched[1] : null;
+    const cls = st ? `${st.grade}/${st.room}` : (normalizeClassroomText(b.studentClass) || b.studentClass || '-');
+    const sid = st ? st.studentId : (b.studentId || '-');
+    const advisor = advisorMap[cls] || st?.advisor || '-';
+    const remainingScore = st ? Number(st.score ?? 100) : null;
+    return {
+      ...b,
+      resolvedId: sid,
+      resolvedName: st ? st.name : b.studentName,
+      resolvedClass: cls,
+      resolvedAdvisor: advisor,
+      remainingScore
+    };
+  });
+
+  // KPI calculations
+  const totalIncidents = enrichedRows.length;
+  const uniqueStudentSet = new Set(
+    enrichedRows.map(r => (r.resolvedId && r.resolvedId !== '-' ? r.resolvedId : `${r.resolvedName}|${r.resolvedClass}`))
+  );
+  const totalPointsDeducted = enrichedRows.reduce((sum, r) => sum + Number(r.points || 0), 0);
+
+  const catCounts = {};
+  const classCounts = {};
+  const subjectCounts = {};
+  const dateCounts = {};
+
+  enrichedRows.forEach(r => {
+    const cat = r.category || 'อื่นๆ';
+    catCounts[cat] = (catCounts[cat] || 0) + 1;
+
+    const cls = r.resolvedClass || '-';
+    classCounts[cls] = (classCounts[cls] || 0) + 1;
+
+    const subj = String(r.detail || r.location || cat).trim();
+    subjectCounts[subj] = (subjectCounts[subj] || 0) + 1;
+
+    const dt = String(r.date || '').trim();
+    if (dt) dateCounts[dt] = (dateCounts[dt] || 0) + 1;
+  });
+
+  const sortedCategories = Object.entries(catCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, count]) => ({
+      label,
+      count,
+      color: CATEGORY_CHART_COLORS[label] || '#64748b'
+    }));
+
+  const topCategoryText =
+    sortedCategories.length > 0 ? `${sortedCategories[0].label} (${sortedCategories[0].count} ครั้ง)` : '-';
+
+  const kpiGrid = document.getElementById('report-kpi-grid');
+  if (kpiGrid) {
+    kpiGrid.innerHTML = `
+      <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200/80">
+        <div class="text-xs font-semibold text-rose-700">จำนวนการกระทำผิดรวม</div>
+        <div class="text-2xl font-extrabold text-rose-900 mt-0.5">${totalIncidents} <span class="text-xs font-semibold">ครั้ง</span></div>
+      </div>
+      <div class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200/80">
+        <div class="text-xs font-semibold text-blue-700">จำนวนนักเรียนที่กระทำผิด</div>
+        <div class="text-2xl font-extrabold text-blue-900 mt-0.5">${uniqueStudentSet.size} <span class="text-xs font-semibold">คน</span></div>
+      </div>
+      <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+        <div class="text-xs font-semibold text-amber-800">คะแนนความประพฤติที่หักรวม</div>
+        <div class="text-2xl font-extrabold text-amber-900 mt-0.5">-${totalPointsDeducted} <span class="text-xs font-semibold">คะแนน</span></div>
+      </div>
+      <div class="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200/80">
+        <div class="text-xs font-semibold text-purple-700">พฤติกรรมที่พบสูงสุด</div>
+        <div class="text-base font-extrabold text-purple-950 mt-1 truncate">${escapeHtml(topCategoryText)}</div>
+      </div>
+    `;
+  }
+
+  // Chart 1: Category Donut Chart
+  const chartCatEl = document.getElementById('report-chart-category');
+  if (chartCatEl) {
+    chartCatEl.innerHTML = renderSvgDonutChart(sortedCategories, totalIncidents);
+  }
+
+  // Chart 2: Top Classrooms Bar Chart
+  const sortedClassrooms = Object.entries(classCounts)
+    .sort((a, b) => b[1] - a[1] || thCollator.compare(a[0], b[0]))
+    .slice(0, 8)
+    .map(([cls, count]) => ({
+      label: `ห้อง ${cls}`,
+      sub: advisorMap[cls] ? `ครูที่ปรึกษา: ${advisorMap[cls]}` : '',
+      count,
+      color: '#1d4ed8'
+    }));
+
+  const chartClassEl = document.getElementById('report-chart-classrooms');
+  if (chartClassEl) {
+    chartClassEl.innerHTML = renderHorizontalBarChart(sortedClassrooms, totalIncidents, '#1d4ed8', 'ครั้ง');
+  }
+
+  // Chart 3: Daily Subject/Location Breakdown OR Multi-Day Daily Trend
+  const thirdTitleEl = document.getElementById('report-chart-third-title');
+  const thirdSubEl = document.getElementById('report-chart-third-sub');
+  const chartThirdEl = document.getElementById('report-chart-third');
+  const uniqueDatesCount = Object.keys(dateCounts).length;
+
+  if (chartThirdEl) {
+    if (mode === 'daily' || uniqueDatesCount <= 1) {
+      if (thirdTitleEl) thirdTitleEl.textContent = 'แผนภูมิสรุปรายวิชา / คาบเรียน / สถานที่ที่พบการกระทำผิดสูงสุด';
+      if (thirdSubEl) thirdSubEl.textContent = 'จัดอันดับรายวิชา คาบเรียน หรือสถานที่ที่พบปัญหาในวันดังกล่าว (สูงสุด 10 อันดับแรก)';
+      const topSubjects = Object.entries(subjectCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([label, count]) => ({ label, count, color: '#059669' }));
+      chartThirdEl.innerHTML = renderHorizontalBarChart(topSubjects, totalIncidents, '#059669', 'คน/ครั้ง');
+    } else {
+      if (thirdTitleEl) thirdTitleEl.textContent = 'แผนภูมิแนวโน้มการกระทำผิดรายวัน (Daily Trend)';
+      if (thirdSubEl) thirdSubEl.textContent = 'เปรียบเทียบจำนวนเหตุการณ์การกระทำผิดของนักเรียนในแต่ละวัน';
+      const sortedDates = Object.entries(dateCounts)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-16)
+        .map(([date, count]) => ({ date, count }));
+      chartThirdEl.innerHTML = renderDailyVerticalTrendChart(sortedDates);
+    }
+  }
+
+  // Offending Students Table (Incidents mode vs Grouped-by-Student mode)
+  const tableMode = document.getElementById('report-table-mode')?.value || 'incidents';
+  const thead = document.getElementById('report-students-thead');
+  const tbody = document.getElementById('report-students-tbody');
+  const badgeEl = document.getElementById('report-table-count-badge');
+
+  if (!thead || !tbody) return;
+
+  if (tableMode === 'students') {
+    thead.innerHTML = `
+      <tr>
+        <th>ลำดับ</th>
+        <th>รหัสนักเรียน</th>
+        <th>ชื่อ - สกุล</th>
+        <th>ชั้น</th>
+        <th>ครูที่ปรึกษา</th>
+        <th class="text-center">จำนวนครั้งที่ผิด</th>
+        <th>สรุปพฤติกรรม / วิชา</th>
+        <th class="text-center">หักคะแนนรวม</th>
+        <th class="text-center">คะแนนคงเหลือ</th>
+      </tr>
+    `;
+
+    const groupedMap = {};
+    enrichedRows.forEach(r => {
+      const gKey = r.resolvedId && r.resolvedId !== '-' ? r.resolvedId : `${r.resolvedName}|${r.resolvedClass}`;
+      if (!groupedMap[gKey]) {
+        groupedMap[gKey] = {
+          studentId: r.resolvedId,
+          studentName: r.resolvedName,
+          studentClass: r.resolvedClass,
+          advisor: r.resolvedAdvisor,
+          count: 0,
+          totalPoints: 0,
+          remainingScore: r.remainingScore,
+          details: []
+        };
+      }
+      groupedMap[gKey].count += 1;
+      groupedMap[gKey].totalPoints += Number(r.points || 0);
+      const summaryItem = `${r.category}${r.detail && r.detail !== r.category ? ` (${r.detail})` : ''}`;
+      if (groupedMap[gKey].details.length < 4 && !groupedMap[gKey].details.includes(summaryItem)) {
+        groupedMap[gKey].details.push(summaryItem);
+      }
+    });
+
+    const groupedList = Object.values(groupedMap).sort(
+      (a, b) => b.count - a.count || b.totalPoints - a.totalPoints || thCollator.compare(a.studentClass, b.studentClass)
+    );
+
+    if (badgeEl) badgeEl.textContent = `นักเรียน ${groupedList.length} คน (รวม ${totalIncidents} ครั้ง)`;
+
+    if (groupedList.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-400">ไม่มีรายชื่อนักเรียนที่กระทำผิดในช่วงเวลาที่เลือก</td></tr>`;
+    } else {
+      tbody.innerHTML = groupedList
+        .map((g, i) => {
+          const scoreDisplay = g.remainingScore !== null ? `${g.remainingScore} / 100` : '-';
+          const scoreCls = g.remainingScore !== null && g.remainingScore <= 60 ? 'text-rose-600 font-bold' : 'text-slate-800 font-semibold';
+          return `
+            <tr>
+              <td class="text-center font-semibold text-slate-500">${i + 1}</td>
+              <td class="font-mono font-bold text-blue-900">${escapeHtml(g.studentId)}</td>
+              <td class="font-semibold text-slate-900">${escapeHtml(g.studentName)}</td>
+              <td><span class="badge badge-neutral">${escapeHtml(g.studentClass)}</span></td>
+              <td class="text-xs text-slate-700">${escapeHtml(g.advisor)}</td>
+              <td class="text-center"><span class="badge badge-danger">${g.count} ครั้ง</span></td>
+              <td class="text-xs text-slate-700 max-w-xs">${escapeHtml(g.details.join(', '))}</td>
+              <td class="text-center font-bold text-rose-600">-${g.totalPoints}</td>
+              <td class="text-center ${scoreCls}">${escapeHtml(scoreDisplay)}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+  } else {
+    thead.innerHTML = `
+      <tr>
+        <th>ลำดับ</th>
+        <th>วันที่</th>
+        <th>รหัสนักเรียน</th>
+        <th>ชื่อ - สกุล</th>
+        <th>ชั้น</th>
+        <th>ครูที่ปรึกษา</th>
+        <th>ประเภทพฤติกรรม</th>
+        <th>รายละเอียด / วิชา / สถานที่</th>
+        <th class="text-center">หักคะแนน</th>
+        <th class="text-center">คงเหลือ</th>
+      </tr>
+    `;
+
+    if (badgeEl) badgeEl.textContent = `${enrichedRows.length} รายการ (${uniqueStudentSet.size} คน)`;
+
+    if (enrichedRows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="10" class="text-center py-8 text-slate-400">ไม่มีรายชื่อนักเรียนที่กระทำผิดในช่วงเวลาที่เลือก</td></tr>`;
+    } else {
+      tbody.innerHTML = enrichedRows
+        .map((r, i) => {
+          const scoreDisplay = r.remainingScore !== null ? `${r.remainingScore}` : '-';
+          const scoreCls = r.remainingScore !== null && r.remainingScore <= 60 ? 'text-rose-600 font-bold' : 'text-emerald-700 font-semibold';
+          return `
+            <tr>
+              <td class="text-center font-semibold text-slate-500">${i + 1}</td>
+              <td class="whitespace-nowrap text-slate-700">${escapeHtml(formatThaiDateShort(r.date))}</td>
+              <td class="font-mono font-bold text-blue-900">${escapeHtml(r.resolvedId)}</td>
+              <td class="font-semibold text-slate-900">${escapeHtml(r.resolvedName)}</td>
+              <td><span class="badge badge-neutral">${escapeHtml(r.resolvedClass)}</span></td>
+              <td class="text-xs text-slate-700">${escapeHtml(r.resolvedAdvisor)}</td>
+              <td><span class="badge ${getBehaviorBadgeClass(r.category)}">${escapeHtml(r.category)}</span></td>
+              <td class="text-xs text-slate-800 max-w-xs">${escapeHtml(r.detail || r.location || '-')}</td>
+              <td class="text-center font-bold text-rose-600">-${r.points}</td>
+              <td class="text-center ${scoreCls}">${escapeHtml(scoreDisplay)}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  lucide.createIcons();
+}
+
+function printBehaviorReport() {
+  if (STATE.behaviorSubView !== 'report') {
+    switchBehaviorSubView('report');
+  } else {
+    renderBehaviorReportView();
+  }
+  setTimeout(() => window.print(), 120);
+}
+
+function csvEscapeCell(val) {
+  const s = String(val ?? '');
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function exportBehaviorReportCSV() {
+  const { list, periodLabel } = getFilteredReportBehaviors();
+  if (list.length === 0) {
+    showToast('ไม่มีข้อมูลในช่วงเวลาที่เลือกสำหรับส่งออก CSV', 'warning');
+    return;
+  }
+
+  const advisorMap = buildClassAdvisorMapFromTeachers();
+  const matchStudent = buildStudentMatcher();
+  const tableMode = document.getElementById('report-table-mode')?.value || 'incidents';
+
+  const enriched = list.map(b => {
+    const matched = matchStudent(b.studentId !== '-' ? b.studentId : '', b.studentName, b.studentClass);
+    const st = matched ? matched[1] : null;
+    const cls = st ? `${st.grade}/${st.room}` : (normalizeClassroomText(b.studentClass) || b.studentClass || '-');
+    return {
+      date: b.date || '',
+      studentId: st ? st.studentId : (b.studentId || '-'),
+      studentName: st ? st.name : b.studentName,
+      studentClass: cls,
+      advisor: advisorMap[cls] || st?.advisor || '-',
+      category: b.category || '',
+      detail: b.detail || b.location || '',
+      points: Number(b.points || 0),
+      remainingScore: st ? Number(st.score ?? 100) : ''
+    };
+  });
+
+  let rows = [];
+  if (tableMode === 'students') {
+    rows.push(['ลำดับ', 'รหัสนักเรียน', 'ชื่อ-สกุล', 'ระดับชั้น', 'ครูที่ปรึกษา', 'จำนวนครั้งที่กระทำผิด', 'สรุปพฤติกรรม/รายวิชา', 'คะแนนที่หักรวม', 'คะแนนคงเหลือ']);
+    const grouped = {};
+    enriched.forEach(r => {
+      const k = r.studentId && r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`;
+      if (!grouped[k]) {
+        grouped[k] = { ...r, count: 0, totalPoints: 0, items: [] };
+      }
+      grouped[k].count += 1;
+      grouped[k].totalPoints += r.points;
+      const itemStr = `${r.category} (${r.detail})`;
+      if (!grouped[k].items.includes(itemStr)) grouped[k].items.push(itemStr);
+    });
+    Object.values(grouped)
+      .sort((a, b) => b.count - a.count || b.totalPoints - a.totalPoints)
+      .forEach((g, idx) => {
+        rows.push([idx + 1, g.studentId, g.studentName, g.studentClass, g.advisor, g.count, g.items.join(' | '), g.totalPoints, g.remainingScore]);
+      });
+  } else {
+    rows.push(['ลำดับ', 'วันที่', 'รหัสนักเรียน', 'ชื่อ-สกุล', 'ระดับชั้น', 'ครูที่ปรึกษา', 'ประเภทพฤติกรรม', 'รายละเอียด/วิชา/สถานที่', 'คะแนนที่หัก', 'คะแนนคงเหลือ']);
+    enriched.forEach((r, idx) => {
+      rows.push([idx + 1, r.date, r.studentId, r.studentName, r.studentClass, r.advisor, r.category, r.detail, r.points, r.remainingScore]);
+    });
+  }
+
+  const csvText = '\uFEFF' + rows.map(row => row.map(csvEscapeCell).join(',')).join('\r\n');
+  const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `รายงานพฤติกรรมนักเรียน_${periodLabel.replace(/\s+/g, '_')}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('ดาวน์โหลดไฟล์รายงาน CSV เรียบร้อยแล้ว', 'success');
 }
 
 // 6. RENDER PROBATIONS TABLE
