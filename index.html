@@ -22,7 +22,7 @@
   <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
   <script>
     // Cache-bust bucket: instant update per release + 1-minute bucket for fast navigation
-    window.__V = 'r10_' + Math.floor(Date.now() / 60000);
+    window.__V = 'r11_' + Math.floor(Date.now() / 60000);
     // Pre-compiled Tailwind (tailwind.css). If it ever fails to load, fall back to the Tailwind CDN.
     document.write('<link rel="stylesheet" href="tailwind.css?v=' + __V + '" onerror="var s=document.createElement(\'script\');s.src=\'https://cdn.tailwindcss.com\';document.head.appendChild(s)" />');
     document.write('<link rel="stylesheet" href="styles.css?v=' + __V + '" />');
@@ -1769,6 +1769,43 @@
       <!-- A4-Style Scrollable Report Document Preview -->
       <div class="p-4 sm:p-6 bg-slate-100 overflow-y-auto flex-1">
         <div id="modal-behavior-report-doc-body" class="max-w-4xl mx-auto space-y-5"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 14. MOBILE-HD LINE SHARE CARDS MODAL (Anti-LINE-Compression Multi-Card Exporter) -->
+  <dialog id="modal-line-report-cards" class="app-modal report-doc-modal">
+    <div class="flex flex-col max-h-[92vh]">
+      <div class="px-5 py-3.5 bg-emerald-950 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+            <i data-lucide="smartphone" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-sm sm:text-base font-bold leading-tight">ชุดภาพรายงานคมชัดพิเศษสำหรับส่งกลุ่ม LINE (อ่านชัดบนมือถือ 100%)</h3>
+            <p id="line-cards-modal-subtitle" class="text-xs text-emerald-200">แบ่งเป็นแผ่นขนาดพอดีจอมือถือ ป้องกันแอป LINE บีบอัดภาพจนเบลอ</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="line-cards-native-share-btn" onclick="shareAllLineReportCardsNative()"
+            class="hidden px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold items-center gap-1.5 shadow-sm">
+            <i data-lucide="share-2" class="w-4 h-4"></i>
+            <span>แชร์เข้า LINE ทันที</span>
+          </button>
+          <button type="button" onclick="downloadAllLineReportCards()"
+            class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span id="line-cards-download-all-label">ดาวน์โหลดครบทุกแผ่น</span>
+          </button>
+          <button type="button" onclick="closeModal('modal-line-report-cards')"
+            class="p-2 rounded-xl text-emerald-200 hover:text-white hover:bg-white/10" title="ปิดหน้าต่าง">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="p-4 sm:p-6 bg-slate-200/80 overflow-y-auto flex-1">
+        <div id="line-cards-preview-list" class="max-w-2xl mx-auto space-y-6"></div>
       </div>
     </div>
   </dialog>

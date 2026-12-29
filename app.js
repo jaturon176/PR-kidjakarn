@@ -2221,96 +2221,507 @@ function printBehaviorReport() {
   setTimeout(() => window.print(), 150);
 }
 
+let generatedLineReportCards = []; // [{ filename, dataUrl, title }]
+
+function buildLineChartCardHtml({ periodLabel, filterSummary, reporterText, totalIncidents, uniqueStudentCount, totalPoints, topCategoryText, sortedCategories, sortedClassrooms, thirdChartTitle, thirdItems, isDailyTrend, totalPages }) {
+  const catRows = sortedCategories.length === 0
+    ? `<div style="color:#64748b;font-size:14px;padding:8px 0;">ไม่มีข้อมูล</div>`
+    : sortedCategories.map(item => {
+        const pct = totalIncidents > 0 ? ((item.count / totalIncidents) * 100).toFixed(1).replace(/\.0$/, '') : '0';
+        const w = totalIncidents > 0 ? Math.max(Math.round((item.count / totalIncidents) * 100), 6) : 0;
+        return `
+          <div style="margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:700;color:#0f172a;margin-bottom:4px;">
+              <span style="display:flex;align-items:center;gap:8px;">
+                <span style="width:12px;height:12px;border-radius:4px;background:${item.color};display:inline-block;"></span>
+                ${escapeHtml(item.label)}
+              </span>
+              <span>${item.count} ครั้ง <span style="color:#475569;font-weight:600;">(${pct}%)</span></span>
+            </div>
+            <div style="height:11px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+              <div style="height:100%;width:${w}%;background:${item.color};border-radius:999px;"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+  const maxClassCount = Math.max(...sortedClassrooms.map(c => c.count), 1);
+  const classRows = sortedClassrooms.length === 0
+    ? `<div style="color:#64748b;font-size:14px;padding:8px 0;">ไม่มีข้อมูลห้องเรียน</div>`
+    : sortedClassrooms.slice(0, 8).map(item => {
+        const w = Math.max(Math.round((item.count / maxClassCount) * 100), 7);
+        const pct = totalIncidents > 0 ? ((item.count / totalIncidents) * 100).toFixed(1).replace(/\.0$/, '') : '0';
+        return `
+          <div style="margin-bottom:11px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:2px;">
+              <span style="font-size:15px;font-weight:700;color:#0f172a;">${escapeHtml(item.label)}</span>
+              <span style="font-size:15px;font-weight:800;color:#1e3a8a;white-space:nowrap;">${item.count} ครั้ง <span style="font-size:13px;color:#475569;font-weight:600;">(${pct}%)</span></span>
+            </div>
+            ${item.sub ? `<div style="font-size:13px;color:#334155;font-weight:500;margin-bottom:4px;">${escapeHtml(item.sub)}</div>` : ''}
+            <div style="height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+              <div style="height:100%;width:${w}%;background:linear-gradient(90deg,#1d4ed8,#3b82f6);border-radius:999px;"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+  const maxThirdCount = Math.max(...thirdItems.map(t => t.count), 1);
+  const thirdRows = thirdItems.length === 0
+    ? `<div style="color:#64748b;font-size:14px;padding:8px 0;">ไม่มีข้อมูล</div>`
+    : thirdItems.slice(0, 8).map(item => {
+        const w = Math.max(Math.round((item.count / maxThirdCount) * 100), 7);
+        const unit = isDailyTrend ? 'ครั้ง' : 'คน/ครั้ง';
+        return `
+          <div style="margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:4px;">
+              <span style="font-size:14.5px;font-weight:700;color:#0f172a;">${escapeHtml(item.label)}</span>
+              <span style="font-size:14.5px;font-weight:800;color:#065f46;white-space:nowrap;">${item.count} ${unit}</span>
+            </div>
+            <div style="height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+              <div style="height:100%;width:${w}%;background:linear-gradient(90deg,#059669,#10b981);border-radius:999px;"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+  return `
+    <div style="width:620px;background:#f1f5f9;padding:20px;font-family:'Prompt','Sarabun',sans-serif;color:#0f172a;box-sizing:border-box;">
+      <!-- Top Header Card -->
+      <div style="background:linear-gradient(135deg,#1e3a8a 0%,#1d4ed8 100%);color:#ffffff;padding:20px 22px;border-radius:20px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:13px;font-weight:700;color:#fde68a;background:rgba(255,255,255,0.14);padding:4px 12px;border-radius:999px;">งานกิจการนักเรียน โรงเรียนพนมดงรักวิทยา</span>
+          <span style="font-size:12.5px;font-weight:700;color:#dbeafe;">แผ่นที่ 1 / ${totalPages}</span>
+        </div>
+        <div style="font-size:22px;font-weight:800;line-height:1.3;margin-top:4px;">รายงานสรุปสถิติพฤติกรรมนักเรียน</div>
+        <div style="font-size:16px;font-weight:700;color:#fef08a;margin-top:4px;">📅 ${escapeHtml(periodLabel)}</div>
+        <div style="font-size:12.5px;color:#e0e7ff;margin-top:6px;">${escapeHtml(filterSummary)} • ${escapeHtml(reporterText)}</div>
+      </div>
+
+      <!-- 2x2 Big KPI Grid -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+        <div style="background:#ffffff;border:1.5px solid #fecdd3;border-radius:16px;padding:14px 16px;">
+          <div style="font-size:13.5px;font-weight:700;color:#be123c;">จำนวนการกระทำผิดรวม</div>
+          <div style="font-size:28px;font-weight:800;color:#881337;line-height:1.2;margin-top:2px;">${totalIncidents} <span style="font-size:15px;font-weight:700;">ครั้ง</span></div>
+        </div>
+        <div style="background:#ffffff;border:1.5px solid #bfdbfe;border-radius:16px;padding:14px 16px;">
+          <div style="font-size:13.5px;font-weight:700;color:#1d4ed8;">นักเรียนที่กระทำผิด</div>
+          <div style="font-size:28px;font-weight:800;color:#1e3a8a;line-height:1.2;margin-top:2px;">${uniqueStudentCount} <span style="font-size:15px;font-weight:700;">คน</span></div>
+        </div>
+        <div style="background:#ffffff;border:1.5px solid #fde68a;border-radius:16px;padding:14px 16px;">
+          <div style="font-size:13.5px;font-weight:700;color:#b45309;">คะแนนความประพฤติที่หักรวม</div>
+          <div style="font-size:28px;font-weight:800;color:#78350f;line-height:1.2;margin-top:2px;">-${totalPoints} <span style="font-size:15px;font-weight:700;">คะแนน</span></div>
+        </div>
+        <div style="background:#ffffff;border:1.5px solid #e9d5ff;border-radius:16px;padding:14px 16px;">
+          <div style="font-size:13.5px;font-weight:700;color:#7e22ce;">พฤติกรรมที่พบสูงสุด</div>
+          <div style="font-size:18px;font-weight:800;color:#4c1d95;line-height:1.35;margin-top:6px;">${escapeHtml(topCategoryText)}</div>
+        </div>
+      </div>
+
+      <!-- Category Chart -->
+      <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:18px;padding:16px 18px;margin-bottom:12px;">
+        <div style="font-size:16px;font-weight:800;color:#0f172a;margin-bottom:10px;">📊 สัดส่วนแยกตามประเภทพฤติกรรม</div>
+        ${catRows}
+      </div>
+
+      <!-- Top Classrooms Chart -->
+      <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:18px;padding:16px 18px;margin-bottom:12px;">
+        <div style="font-size:16px;font-weight:800;color:#0f172a;margin-bottom:10px;">🏫 ห้องเรียนที่พบการกระทำผิดสูงสุด</div>
+        ${classRows}
+      </div>
+
+      <!-- Top Subjects / Daily Trend Chart -->
+      <div style="background:#ffffff;border:1px solid #cbd5e1;border-radius:18px;padding:16px 18px;margin-bottom:12px;">
+        <div style="font-size:16px;font-weight:800;color:#0f172a;margin-bottom:10px;">📌 ${escapeHtml(thirdChartTitle)}</div>
+        ${thirdRows}
+      </div>
+
+      <!-- Footer -->
+      <div style="text-align:center;font-size:12.5px;font-weight:700;color:#475569;padding-top:2px;">
+        ระบบสารสนเทศงานกิจการนักเรียน • โรงเรียนพนมดงรักวิทยา (แผ่นที่ 1/${totalPages})
+      </div>
+    </div>
+  `;
+}
+
+function buildLineStudentListCardHtml({ periodLabel, chunkRows, startIndex, totalRows, pageNumber, totalPages, isGroupedMode }) {
+  const rowsHtml = chunkRows.map((row, idx) => {
+    const num = startIndex + idx + 1;
+    const remScore = row.remainingScore !== null && row.remainingScore !== undefined ? row.remainingScore : '-';
+    const lowScore = typeof remScore === 'number' && remScore <= 60;
+    const scoreBadgeBg = lowScore ? '#fee2e2' : '#dcfce7';
+    const scoreBadgeColor = lowScore ? '#b91c1c' : '#166534';
+
+    const countTag = isGroupedMode
+      ? `<span style="background:#ffe4e6;color:#be123c;font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;">ผิด ${row.count} ครั้ง (-${row.totalPoints})</span>`
+      : `<span style="background:#ffe4e6;color:#be123c;font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;">${escapeHtml(row.category)} (-${row.points})</span>`;
+
+    const detailLine = isGroupedMode
+      ? row.detailsText
+      : `${row.detail || row.location || row.category}${row.dateLabel ? ` • (${row.dateLabel})` : ''}`;
+
+    return `
+      <div style="background:#ffffff;border:1.5px solid #cbd5e1;border-radius:16px;padding:13px 15px;margin-bottom:9px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="width:26px;height:26px;border-radius:999px;background:#1e3a8a;color:#ffffff;font-size:13px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">${num}</span>
+            <span style="font-size:17.5px;font-weight:800;color:#0f172a;">${escapeHtml(row.studentName)}</span>
+            <span style="background:#dbeafe;color:#1e3a8a;font-size:14px;font-weight:800;padding:2px 10px;border-radius:999px;">${escapeHtml(row.studentClass)}</span>
+            <span style="font-size:13px;font-weight:600;color:#475569;">รหัส ${escapeHtml(row.studentId)}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${countTag}
+            <span style="background:${scoreBadgeBg};color:${scoreBadgeColor};font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;">เหลือ ${escapeHtml(remScore)}</span>
+          </div>
+        </div>
+        <div style="font-size:14.5px;font-weight:600;color:#1e293b;line-height:1.45;margin-bottom:3px;">
+          📌 <strong style="color:#0f172a;">วิชา/รายละเอียด:</strong> ${escapeHtml(detailLine)}
+        </div>
+        <div style="font-size:13.5px;font-weight:600;color:#334155;">
+          👨‍🏫 <strong>ครูที่ปรึกษา:</strong> ${escapeHtml(row.advisor || '-')}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const endNum = startIndex + chunkRows.length;
+  const subtitleMode = isGroupedMode ? `รายชื่อนักเรียนลำดับที่ ${startIndex + 1}–${endNum} (จาก ${totalRows} คน)` : `รายการที่ ${startIndex + 1}–${endNum} (จาก ${totalRows} รายการ)`;
+
+  return `
+    <div style="width:620px;background:#f1f5f9;padding:20px;font-family:'Prompt','Sarabun',sans-serif;color:#0f172a;box-sizing:border-box;">
+      <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;padding:16px 20px;border-radius:18px;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:18px;font-weight:800;">บัญชีรายชื่อนักเรียนที่กระทำผิด</span>
+          <span style="background:#f59e0b;color:#0f172a;font-size:13px;font-weight:800;padding:3px 11px;border-radius:999px;">แผ่นที่ ${pageNumber} / ${totalPages}</span>
+        </div>
+        <div style="font-size:14.5px;font-weight:700;color:#fde68a;margin-top:4px;">📅 ${escapeHtml(periodLabel)}</div>
+        <div style="font-size:13px;color:#cbd5e1;margin-top:2px;">${escapeHtml(subtitleMode)}</div>
+      </div>
+
+      ${rowsHtml}
+
+      <div style="text-align:center;font-size:12.5px;font-weight:700;color:#475569;padding-top:4px;">
+        งานกิจการนักเรียน โรงเรียนพนมดงรักวิทยา (แผ่นที่ ${pageNumber}/${totalPages})
+      </div>
+    </div>
+  `;
+}
+
+async function renderHtmlStageToPng(htmlMarkup) {
+  const clipHost = document.createElement('div');
+  clipHost.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:-1;';
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText = 'width:620px;display:inline-block;';
+  wrapper.innerHTML = htmlMarkup;
+  clipHost.appendChild(wrapper);
+  document.body.appendChild(clipHost);
+
+  try {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const targetNode = wrapper.firstElementChild;
+    const opts = {
+      pixelRatio: 2.4,
+      backgroundColor: '#f1f5f9',
+      width: 620,
+      height: targetNode.scrollHeight,
+      cacheBust: false
+    };
+    try {
+      return await window.htmlToImage.toPng(targetNode, opts);
+    } catch {
+      return await window.htmlToImage.toPng(targetNode, { ...opts, skipFonts: true });
+    }
+  } finally {
+    clipHost.remove();
+  }
+}
+
 async function downloadBehaviorReportImage(triggerBtn = null) {
   if (typeof window.htmlToImage === 'undefined') {
     showToast('กำลังโหลดตัวสร้างไฟล์รูปภาพ กรุณาลองอีกครั้งในอีกสักครู่', 'warning');
     return;
   }
 
-  // Ensure report DOM is freshly rendered with current filters
   renderBehaviorReportView();
-  const sourceEl = document.getElementById('behavior-printable-report');
-  if (!sourceEl) return;
+  const { list, mode, periodLabel, gradeFilter, typeFilter } = getFilteredReportBehaviors();
+  if (list.length === 0) {
+    showToast('ไม่มีข้อมูลในช่วงเวลาที่เลือกสำหรับสร้างรูปภาพรายงาน', 'warning');
+    return;
+  }
 
-  const { periodLabel } = getFilteredReportBehaviors();
   const originalHtml = triggerBtn ? triggerBtn.innerHTML : '';
   if (triggerBtn) {
     triggerBtn.disabled = true;
-    triggerBtn.innerHTML = '<span>กำลังสร้างไฟล์รูปภาพ...</span>';
+    triggerBtn.innerHTML = '<span>กำลังสร้างภาพคมชัดสำหรับมือถือ...</span>';
   }
 
-  // Mount an unclipped 1000px-wide desktop capture stage so charts & tables render cleanly even from mobile
-  const clipHost = document.createElement('div');
-  clipHost.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:-1;';
-
-  const stage = document.createElement('div');
-  stage.style.cssText =
-    "width:1000px;padding:28px;background:#f1f5f9;font-family:'Prompt','Sarabun',sans-serif;color:#0f172a;";
-
-  const clone = sourceEl.cloneNode(true);
-  clone.removeAttribute('id');
-  clone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
-  // Hide paper-only dotted signature block in LINE share image and expand table overflow
-  clone.querySelectorAll('.print-only').forEach(el => el.remove());
-  clone.querySelectorAll('.table-container').forEach(el => {
-    el.style.overflow = 'visible';
-  });
-
-  // Add clean school credit footer for LINE sharing
-  const footerCredit = document.createElement('div');
-  footerCredit.style.cssText =
-    'margin-top:16px;padding:12px 18px;border-radius:14px;background:#1e3a8a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;';
-  footerCredit.innerHTML = `
-    <span>ระบบสารสนเทศงานกิจการนักเรียน • โรงเรียนพนมดงรักวิทยา</span>
-    <span style="color:#fde68a;">${escapeHtml(periodLabel)}</span>
-  `;
-  clone.appendChild(footerCredit);
-
-  stage.appendChild(clone);
-  clipHost.appendChild(stage);
-  document.body.appendChild(clipHost);
-
   try {
-    // Wait one frame for browser layout & fonts
     if (document.fonts && document.fonts.ready) {
       await document.fonts.ready;
     }
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-    const captureOpts = {
-      pixelRatio: 2,
-      backgroundColor: '#f1f5f9',
-      width: stage.scrollWidth || 1000,
-      height: stage.scrollHeight,
-      cacheBust: false
-    };
+    const advisorMap = buildClassAdvisorMapFromTeachers();
+    const matchStudent = buildStudentMatcher();
+    const tableMode = document.getElementById('report-table-mode')?.value || 'incidents';
 
-    let dataUrl;
-    try {
-      dataUrl = await window.htmlToImage.toPng(stage, captureOpts);
-    } catch (fontErr) {
-      console.warn('Retrying PNG export with skipFonts fallback:', fontErr);
-      dataUrl = await window.htmlToImage.toPng(stage, { ...captureOpts, skipFonts: true });
+    const enrichedRows = list.map(b => {
+      const matched = matchStudent(b.studentId !== '-' ? b.studentId : '', b.studentName, b.studentClass);
+      const st = matched ? matched[1] : null;
+      const cls = st ? `${st.grade}/${st.room}` : (normalizeClassroomText(b.studentClass) || b.studentClass || '-');
+      return {
+        ...b,
+        studentId: st ? st.studentId : (b.studentId || '-'),
+        studentName: st ? st.name : b.studentName,
+        studentClass: cls,
+        advisor: advisorMap[cls] || st?.advisor || '-',
+        remainingScore: st ? Number(st.score ?? 100) : null,
+        dateLabel: mode !== 'daily' ? formatThaiDateShort(b.date) : ''
+      };
+    });
+
+    const totalIncidents = enrichedRows.length;
+    const uniqueSet = new Set(enrichedRows.map(r => (r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`)));
+    const totalPoints = enrichedRows.reduce((s, r) => s + Number(r.points || 0), 0);
+
+    const catCounts = {};
+    const classCounts = {};
+    const subjCounts = {};
+    const dateCounts = {};
+    enrichedRows.forEach(r => {
+      const cat = r.category || 'อื่นๆ';
+      catCounts[cat] = (catCounts[cat] || 0) + 1;
+      classCounts[r.studentClass] = (classCounts[r.studentClass] || 0) + 1;
+      const subj = String(r.detail || r.location || cat).trim();
+      subjCounts[subj] = (subjCounts[subj] || 0) + 1;
+      if (r.date) dateCounts[r.date] = (dateCounts[r.date] || 0) + 1;
+    });
+
+    const sortedCategories = Object.entries(catCounts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, count]) => ({ label, count, color: CATEGORY_CHART_COLORS[label] || '#64748b' }));
+
+    const sortedClassrooms = Object.entries(classCounts)
+      .sort((a, b) => b[1] - a[1] || thCollator.compare(a[0], b[0]))
+      .map(([cls, count]) => ({
+        label: `ห้อง ${cls}`,
+        sub: advisorMap[cls] ? `ครูที่ปรึกษา: ${advisorMap[cls]}` : '',
+        count
+      }));
+
+    const isDailySingle = mode === 'daily' || Object.keys(dateCounts).length <= 1;
+    const thirdChartTitle = isDailySingle ? 'รายวิชา / คาบเรียน / สถานที่ที่พบสูงสุด' : 'แนวโน้มการกระทำผิดรายวัน';
+    const thirdItems = isDailySingle
+      ? Object.entries(subjCounts).sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count }))
+      : Object.entries(dateCounts).sort(([a], [b]) => a.localeCompare(b)).slice(-10).map(([d, count]) => ({ label: formatThaiDateShort(d), count }));
+
+    // Prepare student list rows (either grouped per student or per incident)
+    let displayRows = [];
+    const isGroupedMode = tableMode === 'students';
+    if (isGroupedMode) {
+      const gMap = {};
+      enrichedRows.forEach(r => {
+        const k = r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`;
+        if (!gMap[k]) {
+          gMap[k] = {
+            studentId: r.studentId,
+            studentName: r.studentName,
+            studentClass: r.studentClass,
+            advisor: r.advisor,
+            remainingScore: r.remainingScore,
+            count: 0,
+            totalPoints: 0,
+            details: []
+          };
+        }
+        gMap[k].count += 1;
+        gMap[k].totalPoints += Number(r.points || 0);
+        const itemTxt = `${r.category}${r.detail && r.detail !== r.category ? ` (${r.detail})` : ''}`;
+        if (!gMap[k].details.includes(itemTxt)) gMap[k].details.push(itemTxt);
+      });
+      displayRows = Object.values(gMap)
+        .sort((a, b) => b.count - a.count || b.totalPoints - a.totalPoints || thCollator.compare(a.studentClass, b.studentClass))
+        .map(g => ({ ...g, detailsText: g.details.join(', ') }));
+    } else {
+      displayRows = enrichedRows;
     }
 
-    const safeFileLabel = periodLabel.replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = `รายงานพฤติกรรม_${safeFileLabel || 'พนมดงรักวิทยา'}.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    // Split student rows into chunks of 9 students per image card so LINE NEVER downscales height!
+    const STUDENTS_PER_CARD = 9;
+    const studentChunks = [];
+    for (let i = 0; i < displayRows.length; i += STUDENTS_PER_CARD) {
+      studentChunks.push(displayRows.slice(i, i + STUDENTS_PER_CARD));
+    }
 
-    showToast('ดาวน์โหลดไฟล์รูปภาพรายงานเรียบร้อย! นำไปส่งในกลุ่ม LINE ได้เลย', 'success');
+    const totalPages = 1 + studentChunks.length;
+    const safeBaseName = periodLabel.replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'รายงาน';
+    const filterSummary = `${gradeFilter ? `ชั้น ${gradeFilter}` : 'ทุกระดับชั้น'} • ${typeFilter || 'ทุกประเภทพฤติกรรม'}`;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const reporterText = `ออกรายงาน ${formatThaiDateShort(todayIso)} โดย ${STATE.currentUser?.name || 'งานกิจการนักเรียน'}`;
+    const topCategoryText = sortedCategories.length > 0 ? `${sortedCategories[0].label} (${sortedCategories[0].count} ครั้ง)` : '-';
+
+    const cards = [];
+
+    // Render Card 1: Charts & KPI Summary
+    const card1Html = buildLineChartCardHtml({
+      periodLabel,
+      filterSummary,
+      reporterText,
+      totalIncidents,
+      uniqueStudentCount: uniqueSet.size,
+      totalPoints,
+      topCategoryText,
+      sortedCategories,
+      sortedClassrooms,
+      thirdChartTitle,
+      thirdItems,
+      isDailyTrend: !isDailySingle,
+      totalPages
+    });
+    const card1Png = await renderHtmlStageToPng(card1Html);
+    cards.push({
+      title: `แผ่นที่ 1/${totalPages} — สรุปสถิติและแผนภูมิ`,
+      filename: `${safeBaseName}_แผ่นที่1_แผนภูมิสรุป.png`,
+      dataUrl: card1Png
+    });
+
+    // Render Card 2..N: Paginated Mobile-HD Student Cards
+    for (let cIdx = 0; cIdx < studentChunks.length; cIdx++) {
+      const chunk = studentChunks[cIdx];
+      const startIdx = cIdx * STUDENTS_PER_CARD;
+      const endIdx = startIdx + chunk.length;
+      const pageNum = cIdx + 2;
+      const listHtml = buildLineStudentListCardHtml({
+        periodLabel,
+        chunkRows: chunk,
+        startIndex: startIdx,
+        totalRows: displayRows.length,
+        pageNumber: pageNum,
+        totalPages,
+        isGroupedMode
+      });
+      const cardPng = await renderHtmlStageToPng(listHtml);
+      cards.push({
+        title: `แผ่นที่ ${pageNum}/${totalPages} — รายชื่อนักเรียน (ลำดับ ${startIdx + 1}–${endIdx})`,
+        filename: `${safeBaseName}_แผ่นที่${pageNum}_รายชื่อ${startIdx + 1}-${endIdx}.png`,
+        dataUrl: cardPng
+      });
+    }
+
+    generatedLineReportCards = cards;
+    openLineReportCardsModal();
   } catch (err) {
-    console.error('Report PNG export failed:', err);
-    showToast('ไม่สามารถสร้างไฟล์รูปภาพได้ กรุณาลองใช้ปุ่มพิมพ์ / บันทึก PDF', 'danger');
+    console.error('LINE HD Cards generation failed:', err);
+    showToast('เกิดข้อผิดพลาดในการสร้างรูปภาพ กรุณาลองอีกครั้ง', 'danger');
   } finally {
-    clipHost.remove();
     if (triggerBtn) {
       triggerBtn.disabled = false;
       triggerBtn.innerHTML = originalHtml;
       lucide.createIcons();
+    }
+  }
+}
+
+function openLineReportCardsModal() {
+  const listEl = document.getElementById('line-cards-preview-list');
+  const dlLabel = document.getElementById('line-cards-download-all-label');
+  const shareBtn = document.getElementById('line-cards-native-share-btn');
+  if (!listEl) return;
+
+  if (dlLabel) {
+    dlLabel.textContent = `ดาวน์โหลดครบทุกแผ่น (${generatedLineReportCards.length} รูป)`;
+  }
+
+  if (shareBtn) {
+    const canNativeShare = typeof navigator.canShare === 'function' && typeof navigator.share === 'function';
+    shareBtn.classList.toggle('hidden', !canNativeShare);
+    if (canNativeShare) shareBtn.classList.add('flex');
+  }
+
+  listEl.innerHTML = generatedLineReportCards.map((card, idx) => `
+    <div class="bg-white p-4 rounded-2xl shadow-md border border-slate-200 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+        <span class="text-sm font-bold text-slate-900">${escapeHtml(card.title)}</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="copySingleLineCardToClipboard(${idx})"
+            class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-semibold flex items-center gap-1.5">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>คัดลอกรูป (Ctrl+V ใน LINE)</span>
+          </button>
+          <button type="button" onclick="downloadSingleLineCard(${idx})"
+            class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>บันทึกรูปนี้</span>
+          </button>
+        </div>
+      </div>
+      <img src="${card.dataUrl}" alt="${escapeHtml(card.title)}" class="w-full rounded-xl border border-slate-200 shadow-2xs" />
+    </div>
+  `).join('');
+
+  openModal('modal-line-report-cards');
+  lucide.createIcons();
+}
+
+function downloadSingleLineCard(idx) {
+  const card = generatedLineReportCards[idx];
+  if (!card) return;
+  const a = document.createElement('a');
+  a.href = card.dataUrl;
+  a.download = card.filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showToast(`ดาวน์โหลด "${card.title}" แล้ว`, 'success');
+}
+
+async function downloadAllLineReportCards() {
+  if (generatedLineReportCards.length === 0) return;
+  for (let i = 0; i < generatedLineReportCards.length; i++) {
+    const card = generatedLineReportCards[i];
+    const a = document.createElement('a');
+    a.href = card.dataUrl;
+    a.download = card.filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    await new Promise(r => setTimeout(r, 280));
+  }
+  showToast(`ดาวน์โหลดรูปภาพครบทั้ง ${generatedLineReportCards.length} แผ่นแล้ว! ส่งเข้ากลุ่ม LINE ได้เลย`, 'success');
+}
+
+async function copySingleLineCardToClipboard(idx) {
+  const card = generatedLineReportCards[idx];
+  if (!card) return;
+  try {
+    const res = await fetch(card.dataUrl);
+    const blob = await res.blob();
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    showToast(`คัดลอก "${card.title}" แล้ว! กด Ctrl+V วางในแชท LINE ได้เลย`, 'success');
+  } catch (err) {
+    console.warn('Clipboard image copy unsupported:', err);
+    showToast('เบราว์เซอร์นี้ไม่รองรับคัดลอกรูปภาพโดยตรง กรุณากดปุ่ม "บันทึกรูปนี้" แทน', 'warning');
+  }
+}
+
+async function shareAllLineReportCardsNative() {
+  if (generatedLineReportCards.length === 0) return;
+  try {
+    const files = [];
+    for (const card of generatedLineReportCards) {
+      const res = await fetch(card.dataUrl);
+      const blob = await res.blob();
+      files.push(new File([blob], card.filename, { type: 'image/png' }));
+    }
+    if (navigator.canShare && navigator.canShare({ files })) {
+      await navigator.share({
+        title: 'รายงานสรุปพฤติกรรมนักเรียน โรงเรียนพนมดงรักวิทยา',
+        files
+      });
+    } else {
+      await downloadAllLineReportCards();
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      await downloadAllLineReportCards();
     }
   }
 }
