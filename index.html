@@ -22,7 +22,7 @@
   <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
   <script>
     // Cache-bust bucket: instant update per release + 1-minute bucket for fast navigation
-    window.__V = 'r12_' + Math.floor(Date.now() / 60000);
+    window.__V = 'r13_' + Math.floor(Date.now() / 60000);
     // Pre-compiled Tailwind (tailwind.css). If it ever fails to load, fall back to the Tailwind CDN.
     document.write('<link rel="stylesheet" href="tailwind.css?v=' + __V + '" onerror="var s=document.createElement(\'script\');s.src=\'https://cdn.tailwindcss.com\';document.head.appendChild(s)" />');
     document.write('<link rel="stylesheet" href="styles.css?v=' + __V + '" />');
@@ -253,6 +253,10 @@
           <button type="button" class="nav-item" data-page="probations" onclick="navigateTo('probations')">
             <i data-lucide="file-warning" class="w-5 h-5"></i>
             <span>บันทึกทัณฑ์บน</span>
+          </button>
+          <button type="button" class="nav-item" data-page="motorcycles" onclick="navigateTo('motorcycles')">
+            <i data-lucide="bike" class="w-5 h-5"></i>
+            <span>ทะเบียนรถจักรยานยนต์นักเรียน</span>
           </button>
         </nav>
       </div>
@@ -829,6 +833,116 @@
               </tr>
             </thead>
             <tbody id="probations-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 7. STUDENT MOTORCYCLE REGISTRATION SECTION -->
+      <section id="view-motorcycles" class="hidden space-y-5 animate-fade">
+        <!-- 4 KPI Summary Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+              <p class="text-xs font-semibold text-slate-500 uppercase">รถที่ลงทะเบียนทั้งหมด</p>
+              <h3 id="moto-stat-total" class="text-3xl font-bold text-slate-900 mt-1">0</h3>
+              <p class="text-xs text-blue-700 mt-1 font-medium">คันในระบบฐานข้อมูล</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center">
+              <i data-lucide="bike" class="w-6 h-6"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+              <p class="text-xs font-semibold text-slate-500 uppercase">มีใบอนุญาตขับขี่</p>
+              <h3 id="moto-stat-licensed" class="text-3xl font-bold text-emerald-600 mt-1">0</h3>
+              <p id="moto-stat-licensed-sub" class="text-xs text-slate-500 mt-1">คิดเป็น 0% ของทั้งหมด</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <i data-lucide="shield-check" class="w-6 h-6"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+              <p class="text-xs font-semibold text-slate-500 uppercase">สภาพรถถูกระเบียบ</p>
+              <h3 id="moto-stat-compliant" class="text-3xl font-bold text-indigo-600 mt-1">0</h3>
+              <p class="text-xs text-slate-500 mt-1">กระจก/ท่อไอเสีย/ป้ายครบ</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+            </div>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+              <p class="text-xs font-semibold text-slate-500 uppercase">เฝ้าระวัง / ต้องแก้ไข</p>
+              <h3 id="moto-stat-watch" class="text-3xl font-bold text-rose-600 mt-1">0</h3>
+              <p class="text-xs text-slate-500 mt-1">ดัดแปลงสภาพ หรือไม่มีใบขับขี่</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+              <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search & Filter Toolbar -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+          <div class="relative flex-1 max-w-full lg:max-w-md">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input type="text" id="motorcycle-search" oninput="debouncedRender()"
+              placeholder="ค้นหาเลขทะเบียน, เลขสติกเกอร์, ยี่ห้อ/รุ่น/สี, ชื่อหรือรหัสนักเรียน..."
+              class="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <select id="motorcycle-grade-filter" onchange="renderMotorcyclesView()"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none flex-1 sm:flex-none">
+              <option value="">ทุกระดับชั้น</option>
+              <option value="ม.1">มัธยมศึกษาปีที่ 1 (ม.1)</option>
+              <option value="ม.2">มัธยมศึกษาปีที่ 2 (ม.2)</option>
+              <option value="ม.3">มัธยมศึกษาปีที่ 3 (ม.3)</option>
+              <option value="ม.4">มัธยมศึกษาปีที่ 4 (ม.4)</option>
+              <option value="ม.5">มัธยมศึกษาปีที่ 5 (ม.5)</option>
+              <option value="ม.6">มัธยมศึกษาปีที่ 6 (ม.6)</option>
+              <option value="ปวช.1">ประกาศนียบัตรวิชาชีพปีที่ 1 (ปวช.1)</option>
+              <option value="ปวช.2">ประกาศนียบัตรวิชาชีพปีที่ 2 (ปวช.2)</option>
+              <option value="ปวช.3">ประกาศนียบัตรวิชาชีพปีที่ 3 (ปวช.3)</option>
+            </select>
+
+            <select id="motorcycle-status-filter" onchange="renderMotorcyclesView()"
+              class="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none flex-1 sm:flex-none">
+              <option value="">ทุกสถานะรถ / ใบขับขี่</option>
+              <option value="ถูกระเบียบ">สภาพรถถูกระเบียบ</option>
+              <option value="ดัดแปลงสภาพ/ท่อดัง">ดัดแปลงสภาพ / ท่อเสียงดัง</option>
+              <option value="รอแก้ไขสภาพรถ">รอแก้ไขสภาพรถ</option>
+              <option value="มีใบขับขี่">มีใบอนุญาตขับขี่</option>
+              <option value="ไม่มีใบขับขี่">ยังไม่มีใบอนุญาตขับขี่</option>
+            </select>
+
+            <button type="button" onclick="exportMotorcyclesCSV()"
+              class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>ส่งออก CSV (Excel)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Motorcycle Registry Table -->
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ป้ายทะเบียน / สติกเกอร์</th>
+                <th>รูปถ่ายรถ</th>
+                <th>ยี่ห้อ / รุ่น / สี</th>
+                <th>นักเรียนผู้ขับขี่</th>
+                <th>ใบขับขี่ &amp; พ.ร.บ.</th>
+                <th>สภาพรถ</th>
+                <th class="text-right">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="motorcycles-table-body"></tbody>
           </table>
         </div>
       </section>
@@ -1806,6 +1920,264 @@
 
       <div class="p-4 sm:p-6 bg-slate-200/80 overflow-y-auto flex-1">
         <div id="line-cards-preview-list" class="max-w-2xl mx-auto space-y-6"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 15. STUDENT MOTORCYCLE REGISTRATION MODAL (With Cloudinary Upload) -->
+  <dialog id="modal-motorcycle" class="app-modal">
+    <form id="form-motorcycle" class="p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="modal-motorcycle-title" class="text-lg font-bold text-slate-900">ลงทะเบียนรถจักรยานยนต์นักเรียน</h3>
+          <p class="text-xs text-slate-500">บันทึกข้อมูลทะเบียนรถ สติกเกอร์อนุญาตโรงเรียน ใบขับขี่ และแนบรูปถ่ายรถ</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-motorcycle')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <input type="hidden" id="motorcycle-key" />
+      <input type="hidden" id="motorcycle-existing-image" />
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Searchable Student Picker -->
+        <div class="sm:col-span-2">
+          <label for="motorcycle-student-search" class="block text-xs font-semibold text-slate-700 mb-1">ค้นหาและเลือกนักเรียนเจ้าของรถ / ผู้ขับขี่ *</label>
+          <input type="hidden" id="motorcycle-student-select" />
+          <div class="relative" id="motorcycle-student-combobox">
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input type="text" id="motorcycle-student-search" autocomplete="off"
+                placeholder="พิมพ์ชื่อ-สกุล, รหัสนักเรียน หรือชั้นเรียน เช่น ม.4/1, ปวช.1/1..."
+                class="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition" />
+              <button type="button" id="motorcycle-student-clear" onclick="clearStudentPicker('motorcycle')"
+                class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100" title="ล้างค่า">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <div id="motorcycle-student-dropdown"
+              class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto divide-y divide-slate-100"></div>
+          </div>
+          <p id="motorcycle-student-selected-hint" class="hidden text-xs text-emerald-700 font-medium mt-1"></p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">หมายเลขทะเบียนรถ *</label>
+          <input type="text" id="motorcycle-plate" required placeholder="เช่น 1กข 1234 หรือ ขกต 589"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:border-blue-600 outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">จังหวัดบนป้ายทะเบียน *</label>
+          <input type="text" id="motorcycle-province" required value="สุรินทร์" placeholder="เช่น สุรินทร์, บุรีรัมย์"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">ยี่ห้อรถจักรยานยนต์ *</label>
+          <select id="motorcycle-brand" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="Honda">Honda (ฮอนด้า)</option>
+            <option value="Yamaha">Yamaha (ยามาฮ่า)</option>
+            <option value="GPX">GPX (จีพีเอ็กซ์)</option>
+            <option value="Suzuki">Suzuki (ซูซูกิ)</option>
+            <option value="Kawasaki">Kawasaki (คาวาซากิ)</option>
+            <option value="Vespa">Vespa (เวสป้า)</option>
+            <option value="รถไฟฟ้า (EV)">รถจักรยานยนต์ไฟฟ้า (EV)</option>
+            <option value="อื่นๆ">อื่นๆ</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">รุ่นรถ (Model)</label>
+          <input type="text" id="motorcycle-model" placeholder="เช่น Wave 110i, Wave 125i, Scoopy, PCX"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">สีรถ *</label>
+          <input type="text" id="motorcycle-color" required placeholder="เช่น ดำ-แดง, ขาว, น้ำเงิน-ดำ"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">เลขสติกเกอร์อนุญาตโรงเรียน</label>
+          <input type="text" id="motorcycle-sticker" placeholder="เช่น พ.ด.ว. 001 (ถ้ามี)"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">ใบอนุญาตขับขี่รถจักรยานยนต์</label>
+          <select id="motorcycle-license" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="มีใบขับขี่">มีใบขับขี่</option>
+            <option value="ไม่มีใบขับขี่">ไม่มีใบขับขี่</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">ภาษีรถ / พ.ร.บ.</label>
+          <select id="motorcycle-tax" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="ต่อภาษี/พ.ร.บ.ครบ">ต่อภาษี / พ.ร.บ. ครบถ้วน</option>
+            <option value="ขาดต่อ/ไม่ระบุ">ขาดต่อ / รอตรวจสอบ</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">การตรวจสภาพรถตามระเบียบโรงเรียน</label>
+          <select id="motorcycle-condition" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="ถูกระเบียบ">ถูกระเบียบ (ติดกระจก / ท่อมาตรฐาน)</option>
+            <option value="รอแก้ไขสภาพรถ">รอแก้ไขสภาพรถ (ตักเตือนให้แก้ไข)</option>
+            <option value="ดัดแปลงสภาพ/ท่อดัง">ดัดแปลงสภาพ / ท่อเสียงดัง</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์ติดต่อนักเรียน / ผู้ปกครอง</label>
+          <input type="tel" id="motorcycle-phone" placeholder="เช่น 081-234-5678"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none" />
+        </div>
+
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold text-slate-700 mb-1">หมายเหตุ / รายละเอียดเพิ่มเติม</label>
+          <textarea id="motorcycle-note" rows="2" placeholder="เช่น สวมหมวกกันน็อกสม่ำเสมอ / ไม่ติดกระจกมองข้าง / รถชื่อผู้ปกครอง..."
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:border-blue-600 outline-none"></textarea>
+        </div>
+
+        <!-- Cloudinary Image Upload Zone -->
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold text-slate-700 mb-1">
+            แนบรูปถ่ายรถจักรยานยนต์และป้ายทะเบียน (อัปโหลดไปยัง Cloudinary อัตโนมัติ)
+          </label>
+          <div class="border-2 border-dashed border-slate-300 rounded-2xl p-4 text-center hover:border-blue-500 transition bg-slate-50/60">
+            <input type="file" id="motorcycle-image-input" accept="image/*" capture="environment" onchange="previewMotorcycleImage(event)" class="hidden" />
+            <label for="motorcycle-image-input" class="cursor-pointer flex flex-col items-center justify-center gap-2">
+              <div id="motorcycle-upload-placeholder" class="flex flex-col items-center">
+                <div class="w-11 h-11 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center mb-1">
+                  <i data-lucide="camera" class="w-5 h-5"></i>
+                </div>
+                <span class="text-sm font-semibold text-blue-700">คลิกเพื่อเลือกรูปถ่ายรถ หรือถ่ายภาพจากกล้องมือถือ</span>
+                <span class="text-xs text-slate-500">ถ่ายให้เห็นตัวรถและป้ายทะเบียนชัดเจน (รองรับ JPG, PNG, WEBP)</span>
+              </div>
+              <div id="motorcycle-image-preview-wrap" class="hidden w-full">
+                <img id="motorcycle-image-preview" src="" alt="ตัวอย่างรูปรถจักรยานยนต์" class="max-h-48 mx-auto rounded-xl object-contain border border-slate-200 shadow-xs" />
+                <span class="inline-block mt-2 text-xs text-blue-600 font-semibold underline">คลิกเพื่อเปลี่ยนรูปภาพ</span>
+              </div>
+            </label>
+          </div>
+          <div id="motorcycle-upload-status" class="hidden mt-2 text-xs text-blue-700 font-medium flex items-center gap-2">
+            <span class="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></span>
+            <span>กำลังอัปโหลดรูปถ่ายรถไปยัง Cloudinary...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-motorcycle')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-medium">ยกเลิก</button>
+        <button type="submit" id="motorcycle-submit-btn" class="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5">
+          <i data-lucide="save" class="w-4 h-4"></i>
+          <span>บันทึกทะเบียนรถ</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 16. MOTORCYCLE CSV IMPORT MODAL -->
+  <dialog id="modal-motorcycle-csv-import" class="app-modal max-w-4xl">
+    <div class="p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i>
+            <span>นำเข้าข้อมูลทะเบียนรถจักรยานยนต์นักเรียนจากไฟล์ CSV</span>
+          </h3>
+          <p class="text-xs text-slate-500 mt-0.5">
+            รองรับไฟล์จาก Excel หรือ Google Forms (จับคู่รหัสนักเรียน หรือ ชื่อ-สกุล + ชั้นเรียน กับฐานข้อมูลนักเรียนให้อัตโนมัติ)
+          </p>
+        </div>
+        <button type="button" onclick="closeModal('modal-motorcycle-csv-import')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="text-xs text-blue-900 space-y-0.5">
+          <div class="font-bold">💡 รองรับคอลัมน์ทะเบียนรถ ยี่ห้อ รุ่น สี ใบขับขี่ และจับคู่นักเรียนอัตโนมัติ</div>
+          <div>รองรับไฟล์ CSV ภาษาไทยทั้ง UTF-8 และ TIS-620 (Excel) สามารถเลือกพร้อมกันหลายไฟล์ได้</div>
+        </div>
+        <button type="button" onclick="downloadSampleMotorcycleCSV()"
+          class="px-3.5 py-2 rounded-xl bg-white hover:bg-blue-100 text-blue-800 border border-blue-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 shadow-2xs">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>ดาวน์โหลด CSV ตัวอย่าง</span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+        <div class="sm:col-span-8">
+          <label for="motorcycle-csv-file-input"
+            class="border-2 border-dashed border-emerald-400 hover:border-emerald-600 bg-emerald-50/50 rounded-2xl p-4 flex items-center justify-center gap-3 cursor-pointer transition">
+            <input type="file" id="motorcycle-csv-file-input" accept=".csv,text/csv" multiple onchange="handleMotorcycleCSVFileSelect(event)" class="hidden" />
+            <div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+            </div>
+            <div class="text-left">
+              <div id="motorcycle-csv-file-name" class="text-sm font-bold text-emerald-950">คลิกเพื่อเลือกไฟล์ .CSV ทะเบียนรถจักรยานยนต์นักเรียน</div>
+              <div class="text-xs text-emerald-700">รองรับคอลัมน์: รหัสนักเรียน / ชื่อ-สกุล, ชั้น, ทะเบียนรถ, จังหวัด, ยี่ห้อ, รุ่น, สี, เลขสติกเกอร์, ใบขับขี่, สภาพรถ</div>
+            </div>
+          </label>
+        </div>
+        <div class="sm:col-span-4 space-y-2">
+          <label class="block text-xs font-semibold text-slate-700">รหัสภาษาไฟล์ (Encoding)</label>
+          <select id="motorcycle-csv-encoding" onchange="reparseSelectedMotorcycleCSV()"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none">
+            <option value="auto">อัตโนมัติ (แนะนำ - UTF-8 / TIS-620)</option>
+            <option value="UTF-8">UTF-8</option>
+            <option value="windows-874">Thai (Windows-874 / TIS-620 จาก Excel)</option>
+          </select>
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+            <input type="checkbox" id="motorcycle-csv-overwrite" checked class="rounded text-blue-600" />
+            <span>อัปเดตข้อมูลหากเลขทะเบียนรถซ้ำ</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="motorcycle-csv-preview-section" class="hidden space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="motorcycle-csv-preview-count" class="text-xs font-bold text-slate-800">พบข้อมูลรถจักรยานยนต์ 0 คัน</span>
+            <span id="motorcycle-csv-match-badge" class="badge badge-success">จับคู่นักเรียน 0 คน</span>
+          </div>
+          <button type="button" onclick="clearMotorcycleCSVQueue()" class="text-xs font-semibold text-rose-600 hover:underline">
+            ล้างรายการที่เลือก
+          </button>
+        </div>
+        <div class="table-container max-h-60 overflow-y-auto border border-slate-200 rounded-xl">
+          <table class="data-table text-xs">
+            <thead>
+              <tr>
+                <th>ลำดับ</th>
+                <th>ป้ายทะเบียน</th>
+                <th>ยี่ห้อ / รุ่น / สี</th>
+                <th>นักเรียนผู้ขับขี่</th>
+                <th>ชั้น</th>
+                <th>รหัสนักเรียน</th>
+                <th>ใบขับขี่</th>
+                <th>สภาพรถ</th>
+              </tr>
+            </thead>
+            <tbody id="motorcycle-csv-preview-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-motorcycle-csv-import')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-medium">
+          ยกเลิก
+        </button>
+        <button type="button" id="motorcycle-csv-confirm-btn" onclick="confirmMotorcycleCSVImport()" disabled
+          class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          <span>ยืนยันนำเข้าทะเบียนรถ</span>
+        </button>
       </div>
     </div>
   </dialog>

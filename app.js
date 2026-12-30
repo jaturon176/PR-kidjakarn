@@ -207,7 +207,8 @@ const STATE = {
   students: {},
   leaves: {},
   behaviors: {},
-  probations: {}
+  probations: {},
+  motorcycles: {}
 };
 
 // ================= FIREBASE REALTIME (SSE + REST) HELPERS =================
@@ -223,7 +224,8 @@ function computeStateSignature(dataObj) {
       s: dataObj.students || {},
       l: dataObj.leaves || {},
       b: dataObj.behaviors || {},
-      p: dataObj.probations || {}
+      p: dataObj.probations || {},
+      m: dataObj.motorcycles || {}
     });
   } catch {
     return '';
@@ -314,7 +316,8 @@ function flushLocalCache() {
     students: STATE.students,
     leaves: STATE.leaves,
     behaviors: STATE.behaviors,
-    probations: STATE.probations
+    probations: STATE.probations,
+    motorcycles: STATE.motorcycles
   };
   lastDataHash = computeStateSignature(payload);
   localStorage.setItem('pr_kidjakan_cache', JSON.stringify(payload));
@@ -416,7 +419,8 @@ function applyRemoteRootSnapshot(data) {
     students: data.students || {},
     leaves: data.leaves || {},
     behaviors: data.behaviors || {},
-    probations: data.probations || {}
+    probations: data.probations || {},
+    motorcycles: data.motorcycles || {}
   };
   applyTeachersAsAdvisorSourceInMemory(nextObj.teachers, nextObj.students);
   const nextHash = computeStateSignature(nextObj);
@@ -428,6 +432,7 @@ function applyRemoteRootSnapshot(data) {
   STATE.leaves = nextObj.leaves;
   STATE.behaviors = nextObj.behaviors;
   STATE.probations = nextObj.probations;
+  STATE.motorcycles = nextObj.motorcycles;
   saveLocalCache();
   renderAllViews();
 }
@@ -441,6 +446,7 @@ function applyRealtimePathEvent(path, data, isPatch = false) {
         if (data.leaves) STATE.leaves = { ...STATE.leaves, ...data.leaves };
         if (data.behaviors) STATE.behaviors = { ...STATE.behaviors, ...data.behaviors };
         if (data.probations) STATE.probations = { ...STATE.probations, ...data.probations };
+        if (data.motorcycles) STATE.motorcycles = { ...STATE.motorcycles, ...data.motorcycles };
         applyTeachersAsAdvisorSourceInMemory(STATE.teachers, STATE.students);
         saveLocalCache();
         renderAllViews();
@@ -452,10 +458,10 @@ function applyRealtimePathEvent(path, data, isPatch = false) {
   }
 
   const segments = path.replace(/^\/+|\/+$/g, '').split('/');
-  const collection = segments[0]; // 'teachers' | 'students' | 'leaves' | 'behaviors' | 'probations'
+  const collection = segments[0]; // 'teachers' | 'students' | 'leaves' | 'behaviors' | 'probations' | 'motorcycles'
   const itemKey = segments[1];
 
-  if (!['teachers', 'students', 'leaves', 'behaviors', 'probations'].includes(collection)) {
+  if (!['teachers', 'students', 'leaves', 'behaviors', 'probations', 'motorcycles'].includes(collection)) {
     return;
   }
 
@@ -565,13 +571,15 @@ async function loadAllData() {
     STATE.leaves = { ...(seedSource.leaves || {}) };
     STATE.behaviors = { ...(seedSource.behaviors || {}) };
     STATE.probations = { ...(seedSource.probations || {}) };
+    STATE.motorcycles = { ...(seedSource.motorcycles || {}) };
 
     await fbPatch('', {
       teachers: STATE.teachers,
       students: STATE.students,
       leaves: STATE.leaves,
       behaviors: STATE.behaviors,
-      probations: STATE.probations
+      probations: STATE.probations,
+      motorcycles: STATE.motorcycles
     });
   } else if (data === undefined) {
     // Network error: use localCache
@@ -581,6 +589,7 @@ async function loadAllData() {
       STATE.leaves = localCache.leaves || {};
       STATE.behaviors = localCache.behaviors || {};
       STATE.probations = localCache.probations || {};
+      STATE.motorcycles = localCache.motorcycles || {};
     }
   } else {
     // Authoritative sync from Firebase so deletions on other devices are respected immediately
@@ -589,6 +598,7 @@ async function loadAllData() {
     STATE.leaves = data.leaves || {};
     STATE.behaviors = data.behaviors || {};
     STATE.probations = data.probations || {};
+    STATE.motorcycles = data.motorcycles || {};
     applyTeachersAsAdvisorSourceInMemory(STATE.teachers, STATE.students);
     saveLocalCache();
   }
@@ -821,7 +831,7 @@ function navigateTo(page) {
   applyRoleMenuPermissions();
 
   STATE.currentPage = page;
-  const pages = ['dashboard', 'students', 'teachers', 'leaves', 'behaviors', 'probations'];
+  const pages = ['dashboard', 'students', 'teachers', 'leaves', 'behaviors', 'probations', 'motorcycles'];
   pages.forEach(p => {
     const section = document.getElementById(`view-${p}`);
     if (section) section.classList.toggle('hidden', p !== page);
@@ -928,6 +938,20 @@ function updatePageHeader(page) {
           <span>สร้างบันทึกทัณฑ์บน</span>
         </button>
       ` : ''
+    },
+    motorcycles: {
+      title: 'ทะเบียนรถจักรยานยนต์นักเรียน',
+      sub: 'จัดการข้อมูลทะเบียนรถจักรยานยนต์ที่นักเรียนขับมาโรงเรียน ตรวจสอบใบขับขี่ สติกเกอร์อนุญาต และสภาพรถ',
+      actions: isTeacher ? `
+        <button type="button" onclick="openMotorcycleCSVImportModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>นำเข้าไฟล์ CSV</span>
+        </button>
+        <button type="button" onclick="openMotorcycleModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="bike" class="w-4 h-4"></i>
+          <span>ลงทะเบียนรถจักรยานยนต์</span>
+        </button>
+      ` : ''
     }
   };
 
@@ -978,7 +1002,8 @@ function performRender() {
     teachers: renderTeachersView,
     leaves: renderLeavesView,
     behaviors: renderBehaviorsView,
-    probations: renderProbationsView
+    probations: renderProbationsView,
+    motorcycles: renderMotorcyclesView
   };
   (renderers[STATE.currentPage] || renderDashboardView)();
 
@@ -2870,6 +2895,256 @@ function renderProbationsView() {
   lucide.createIcons();
 }
 
+// --- 7. Student Motorcycle Registration View ---
+const MOTORCYCLE_PAGE_SIZE = 50;
+let motorcycleVisibleLimit = MOTORCYCLE_PAGE_SIZE;
+let motorcycleFilterSig = '';
+
+function buildStudentByIdLookup() {
+  const map = {};
+  Object.values(STATE.students || {}).forEach(s => {
+    if (s && s.studentId) {
+      map[String(s.studentId).trim()] = s;
+    }
+  });
+  return map;
+}
+
+function resolveMotorcycleRowMeta(m, studentByIdMap, advisorMap) {
+  const sid = String(m?.studentId || '').trim();
+  const liveStudent = sid && sid !== '-' ? studentByIdMap[sid] : null;
+  const studentName = liveStudent?.name || m?.studentName || '-';
+  const studentClass = liveStudent
+    ? `${liveStudent.grade || ''}/${liveStudent.room || ''}`
+    : (m?.studentClass || '-');
+  const gradePrefix = liveStudent?.grade || (splitGradeAndRoom(studentClass).grade || '');
+  const advisor = (studentClass && advisorMap[studentClass]) || liveStudent?.advisor || m?.advisor || '-';
+  const phone = m?.phone || liveStudent?.parentPhone || '';
+  return {
+    studentId: sid || '-',
+    studentName,
+    studentClass,
+    gradePrefix,
+    advisor,
+    phone
+  };
+}
+
+function getFilteredMotorcycleEntries() {
+  const search = (document.getElementById('motorcycle-search')?.value || '').toLowerCase().trim();
+  const gradeFilter = document.getElementById('motorcycle-grade-filter')?.value || '';
+  const statusFilter = document.getElementById('motorcycle-status-filter')?.value || '';
+
+  const sig = `${search}|${gradeFilter}|${statusFilter}`;
+  if (sig !== motorcycleFilterSig) {
+    motorcycleFilterSig = sig;
+    motorcycleVisibleLimit = MOTORCYCLE_PAGE_SIZE;
+  }
+
+  const studentByIdMap = buildStudentByIdLookup();
+  const advisorMap = buildClassAdvisorMapFromTeachers();
+
+  const allEntries = Object.entries(STATE.motorcycles || {}).map(([key, m]) => ({
+    key,
+    m,
+    meta: resolveMotorcycleRowMeta(m, studentByIdMap, advisorMap)
+  }));
+
+  // Sort newest or by class then student name
+  allEntries.sort((a, b) => {
+    const tA = String(a.m?.updatedAt || a.m?.createdAt || '');
+    const tB = String(b.m?.updatedAt || b.m?.createdAt || '');
+    if (tA !== tB) return tB.localeCompare(tA);
+    return thCollator.compare(a.meta.studentClass, b.meta.studentClass);
+  });
+
+  const filtered = allEntries.filter(({ m, meta }) => {
+    if (!m) return false;
+    if (gradeFilter && meta.gradePrefix !== gradeFilter) return false;
+    if (statusFilter) {
+      if (statusFilter === 'มีใบขับขี่' || statusFilter === 'ไม่มีใบขับขี่') {
+        if ((m.licenseStatus || 'ไม่มีใบขับขี่') !== statusFilter) return false;
+      } else if ((m.condition || 'ถูกระเบียบ') !== statusFilter) {
+        return false;
+      }
+    }
+    if (search) {
+      const haystack = [
+        m.plateNumber,
+        m.plateProvince,
+        m.stickerNo,
+        m.brand,
+        m.model,
+        m.color,
+        m.note,
+        meta.studentId,
+        meta.studentName,
+        meta.studentClass,
+        meta.advisor,
+        meta.phone
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+
+  return { allEntries, filtered };
+}
+
+function showMoreMotorcycles() {
+  motorcycleVisibleLimit += MOTORCYCLE_PAGE_SIZE;
+  renderNow();
+}
+
+function renderMotorcyclesView() {
+  const tbody = document.getElementById('motorcycles-table-body');
+  if (!tbody) return;
+
+  const { allEntries, filtered } = getFilteredMotorcycleEntries();
+  const isTeacher = STATE.currentUser?.role === 'teacher';
+
+  // Update 4 KPI summary cards across entire registry
+  const totalCount = allEntries.length;
+  const licensedCount = allEntries.filter(({ m }) => m?.licenseStatus === 'มีใบขับขี่').length;
+  const compliantCount = allEntries.filter(({ m }) => (m?.condition || 'ถูกระเบียบ') === 'ถูกระเบียบ').length;
+  const watchCount = allEntries.filter(
+    ({ m }) => (m?.condition || 'ถูกระเบียบ') !== 'ถูกระเบียบ' || (m?.licenseStatus || 'ไม่มีใบขับขี่') === 'ไม่มีใบขับขี่'
+  ).length;
+  const licensedPct = totalCount > 0 ? Math.round((licensedCount / totalCount) * 100) : 0;
+
+  const elTotal = document.getElementById('moto-stat-total');
+  const elLicensed = document.getElementById('moto-stat-licensed');
+  const elLicensedSub = document.getElementById('moto-stat-licensed-sub');
+  const elCompliant = document.getElementById('moto-stat-compliant');
+  const elWatch = document.getElementById('moto-stat-watch');
+  if (elTotal) elTotal.textContent = totalCount;
+  if (elLicensed) elLicensed.textContent = licensedCount;
+  if (elLicensedSub) elLicensedSub.textContent = `คิดเป็น ${licensedPct}% ของทั้งหมด`;
+  if (elCompliant) elCompliant.textContent = compliantCount;
+  if (elWatch) elWatch.textContent = watchCount;
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" class="text-center py-12 text-slate-400">
+          <div class="flex flex-col items-center gap-2">
+            <i data-lucide="bike" class="w-9 h-9 text-slate-300"></i>
+            <div class="font-semibold text-slate-500">ยังไม่มีข้อมูลทะเบียนรถจักรยานยนต์นักเรียนที่ตรงตามเงื่อนไข</div>
+            ${isTeacher ? `<div class="text-xs text-slate-400">คลิกปุ่ม "ลงทะเบียนรถจักรยานยนต์" หรือ "นำเข้าไฟล์ CSV" ด้านบนเพื่อเพิ่มข้อมูล</div>` : ''}
+          </div>
+        </td>
+      </tr>
+    `;
+    lucide.createIcons();
+    return;
+  }
+
+  const visibleRows = filtered.slice(0, motorcycleVisibleLimit);
+  const rowsHtml = visibleRows
+    .map(({ key, m, meta }) => {
+      const licenseClass = m.licenseStatus === 'มีใบขับขี่' ? 'badge-success' : 'badge-warning';
+      const taxClass = m.taxStatus === 'ต่อภาษี/พ.ร.บ.ครบ' ? 'badge-info' : 'badge-neutral';
+      const cond = m.condition || 'ถูกระเบียบ';
+      const condClass =
+        cond === 'ถูกระเบียบ'
+          ? 'badge-success'
+          : cond === 'ดัดแปลงสภาพ/ท่อดัง'
+          ? 'badge-danger'
+          : 'badge-warning';
+
+      const caption = `${m.plateNumber || ''} ${m.plateProvince || ''} - ${m.brand || ''} ${m.model || ''} (${meta.studentName})`;
+
+      return `
+      <tr>
+        <td>
+          <div class="flex flex-col items-start gap-1.5">
+            <div class="moto-plate-badge">
+              <span class="moto-plate-number">${escapeHtml(m.plateNumber || '-')}</span>
+              <span class="moto-plate-province">${escapeHtml(m.plateProvince || 'สุรินทร์')}</span>
+            </div>
+            ${m.stickerNo ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold">🏷️ สติกเกอร์: ${escapeHtml(m.stickerNo)}</span>` : ''}
+          </div>
+        </td>
+        <td>
+          ${m.imageUrl ? `
+            <button type="button" onclick="openImageLightbox('${escapeHtml(m.imageUrl)}', '${escapeHtml(caption)}')"
+              class="group relative w-20 h-14 rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shadow-2xs block" title="คลิกเพื่อดูรูปขยาย">
+              <img loading="lazy" decoding="async" src="${escapeHtml(thumbUrl(m.imageUrl, 320))}" alt="รูปรถ"
+                class="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
+              <span class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
+                <i data-lucide="zoom-in" class="w-4 h-4"></i>
+              </span>
+            </button>
+          ` : `
+            <div class="w-20 h-14 rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-400 flex flex-col items-center justify-center text-[10px]">
+              <i data-lucide="bike" class="w-4 h-4 mb-0.5"></i>
+              <span>ไม่มีรูป</span>
+            </div>
+          `}
+        </td>
+        <td>
+          <div class="font-bold text-slate-900">${escapeHtml(m.brand || '-')} ${escapeHtml(m.model || '')}</div>
+          <div class="text-xs text-slate-600 mt-0.5">สี: <span class="font-medium text-slate-800">${escapeHtml(m.color || '-')}</span></div>
+        </td>
+        <td>
+          <div class="font-semibold text-slate-900">${escapeHtml(meta.studentName)}</div>
+          <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500">
+            <span class="font-mono font-semibold text-blue-800">${escapeHtml(meta.studentId)}</span>
+            <span>•</span>
+            <span class="badge badge-neutral">${escapeHtml(meta.studentClass)}</span>
+          </div>
+          <div class="text-[11px] text-slate-500 mt-0.5 truncate max-w-[230px]" title="ครูที่ปรึกษา: ${escapeHtml(meta.advisor)}">
+            ครูที่ปรึกษา: ${escapeHtml(meta.advisor)}
+          </div>
+          ${meta.phone && meta.phone !== '-' ? `<div class="text-[11px] text-slate-600 mt-0.5">📞 ${escapeHtml(meta.phone)}</div>` : ''}
+        </td>
+        <td>
+          <div class="flex flex-col items-start gap-1">
+            <span class="badge ${licenseClass}">${escapeHtml(m.licenseStatus || 'ไม่มีใบขับขี่')}</span>
+            <span class="badge ${taxClass}">${escapeHtml(m.taxStatus || 'ต่อภาษี/พ.ร.บ.ครบ')}</span>
+          </div>
+        </td>
+        <td class="max-w-[200px]">
+          <span class="badge ${condClass}">${escapeHtml(cond)}</span>
+          ${m.note ? `<p class="text-xs text-slate-500 mt-1 leading-snug">${escapeHtml(m.note)}</p>` : ''}
+        </td>
+        <td class="text-right">
+          ${isTeacher ? `
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="openMotorcycleModal('${key}')" class="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50" title="แก้ไขข้อมูลรถ">
+                <i data-lucide="pencil" class="w-4 h-4"></i>
+              </button>
+              <button type="button" onclick="deleteMotorcycle('${key}')" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50" title="ลบทะเบียนรถ">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          ` : `<span class="text-xs text-slate-400">-</span>`}
+        </td>
+      </tr>
+    `;
+    })
+    .join('');
+
+  const shown = visibleRows.length;
+  const total = filtered.length;
+  const footerHtml =
+    total <= MOTORCYCLE_PAGE_SIZE
+      ? `<tr><td colspan="7" class="table-footer">แสดงทั้งหมด ${total} คัน</td></tr>`
+      : `<tr><td colspan="7" class="table-footer"><span>แสดง ${shown} จาก ${total} คัน</span>${
+          shown < total
+            ? `<button type="button" onclick="showMoreMotorcycles()" class="load-more-btn">แสดงเพิ่มอีก ${Math.min(
+                MOTORCYCLE_PAGE_SIZE,
+                total - shown
+              )} คัน</button>`
+            : ''
+        }</td></tr>`;
+
+  tbody.innerHTML = rowsHtml + footerHtml;
+  lucide.createIcons();
+}
+
 // ================= MODAL CONTROLLERS & CRUD ACTIONS =================
 
 function openModal(id) {
@@ -2889,7 +3164,8 @@ function closeModal(id) {
 const STUDENT_PICKER_STATE = {
   leave: { onSelect: null, activeIndex: -1, matches: [] },
   behavior: { onSelect: null, activeIndex: -1, matches: [] },
-  probation: { onSelect: null, activeIndex: -1, matches: [] }
+  probation: { onSelect: null, activeIndex: -1, matches: [] },
+  motorcycle: { onSelect: null, activeIndex: -1, matches: [] }
 };
 
 function getSortedStudentsList() {
@@ -4982,6 +5258,623 @@ async function deleteProbation(key) {
   showToast('ลบรายการทัณฑ์บนแล้ว', 'info');
 }
 
+// --- Student Motorcycle Registration CRUD, CSV Export & CSV Import ---
+
+function openMotorcycleModal(key = '') {
+  const form = document.getElementById('form-motorcycle');
+  if (!form) return;
+  form.reset();
+
+  document.getElementById('motorcycle-key').value = key;
+  document.getElementById('motorcycle-existing-image').value = '';
+  document.getElementById('motorcycle-province').value = 'สุรินทร์';
+  document.getElementById('motorcycle-image-input').value = '';
+  document.getElementById('motorcycle-upload-status').classList.add('hidden');
+
+  const placeholder = document.getElementById('motorcycle-upload-placeholder');
+  const previewWrap = document.getElementById('motorcycle-image-preview-wrap');
+  const previewImg = document.getElementById('motorcycle-image-preview');
+  placeholder.classList.remove('hidden');
+  previewWrap.classList.add('hidden');
+  previewImg.src = '';
+
+  let preselectStudentId = '';
+
+  if (key && STATE.motorcycles[key]) {
+    const m = STATE.motorcycles[key];
+    document.getElementById('modal-motorcycle-title').textContent = 'แก้ไขข้อมูลทะเบียนรถจักรยานยนต์';
+    preselectStudentId = m.studentId && m.studentId !== '-' ? m.studentId : '';
+    document.getElementById('motorcycle-plate').value = m.plateNumber || '';
+    document.getElementById('motorcycle-province').value = m.plateProvince || 'สุรินทร์';
+    document.getElementById('motorcycle-brand').value = m.brand || 'Honda';
+    document.getElementById('motorcycle-model').value = m.model || '';
+    document.getElementById('motorcycle-color').value = m.color || '';
+    document.getElementById('motorcycle-sticker').value = m.stickerNo || '';
+    document.getElementById('motorcycle-license').value = m.licenseStatus || 'ไม่มีใบขับขี่';
+    document.getElementById('motorcycle-tax').value = m.taxStatus || 'ต่อภาษี/พ.ร.บ.ครบ';
+    document.getElementById('motorcycle-condition').value = m.condition || 'ถูกระเบียบ';
+    document.getElementById('motorcycle-phone').value = m.phone || '';
+    document.getElementById('motorcycle-note').value = m.note || '';
+
+    if (m.imageUrl) {
+      document.getElementById('motorcycle-existing-image').value = m.imageUrl;
+      previewImg.src = thumbUrl(m.imageUrl, 640);
+      placeholder.classList.add('hidden');
+      previewWrap.classList.remove('hidden');
+    }
+  } else {
+    document.getElementById('modal-motorcycle-title').textContent = 'ลงทะเบียนรถจักรยานยนต์นักเรียน';
+  }
+
+  initStudentPicker('motorcycle', {
+    preselectId: preselectStudentId,
+    onSelect: st => {
+      const phoneInput = document.getElementById('motorcycle-phone');
+      if (st && phoneInput && !phoneInput.value.trim() && st.parentPhone && st.parentPhone !== '-') {
+        phoneInput.value = st.parentPhone;
+      }
+    }
+  });
+
+  // If editing an imported CSV record that had no matched studentId in DB, display its saved name in the search input
+  if (key && STATE.motorcycles[key] && !document.getElementById('motorcycle-student-select').value) {
+    const m = STATE.motorcycles[key];
+    if (m.studentName) {
+      document.getElementById('motorcycle-student-search').value = `${m.studentName}${m.studentClass ? ' (' + m.studentClass + ')' : ''}`;
+    }
+  }
+
+  openModal('modal-motorcycle');
+  lucide.createIcons();
+}
+
+function previewMotorcycleImage(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('motorcycle-image-preview').src = e.target.result;
+    document.getElementById('motorcycle-upload-placeholder').classList.add('hidden');
+    document.getElementById('motorcycle-image-preview-wrap').classList.remove('hidden');
+  };
+  reader.readAsDataURL(file);
+}
+
+async function handleMotorcycleSubmit(e) {
+  e.preventDefault();
+  const existingKey = document.getElementById('motorcycle-key').value.trim();
+  const existingRecord = existingKey ? STATE.motorcycles[existingKey] : null;
+  const sid = document.getElementById('motorcycle-student-select').value.trim();
+
+  if (!sid && !existingRecord) {
+    showToast('กรุณาพิมพ์ค้นหาและคลิกเลือกนักเรียนผู้ขับขี่จากรายการ', 'warning');
+    document.getElementById('motorcycle-student-search')?.focus();
+    return;
+  }
+
+  const plateNumber = document.getElementById('motorcycle-plate').value.trim();
+  if (!plateNumber) {
+    showToast('กรุณากรอกหมายเลขทะเบียนรถ', 'warning');
+    document.getElementById('motorcycle-plate')?.focus();
+    return;
+  }
+
+  const studentEntry = sid ? Object.entries(STATE.students).find(([, s]) => String(s.studentId).trim() === sid) : null;
+  const st = studentEntry ? studentEntry[1] : null;
+
+  const submitBtn = document.getElementById('motorcycle-submit-btn');
+  const statusEl = document.getElementById('motorcycle-upload-status');
+  const imageFile = document.getElementById('motorcycle-image-input').files?.[0];
+
+  submitBtn.disabled = true;
+  let imageUrl = document.getElementById('motorcycle-existing-image').value.trim();
+
+  try {
+    if (imageFile) {
+      statusEl.classList.remove('hidden');
+      imageUrl = await uploadToCloudinary(imageFile);
+      statusEl.classList.add('hidden');
+    }
+
+    const key = existingKey || `m_${Date.now()}`;
+    const nowIso = new Date().toISOString();
+
+    const motoData = {
+      studentId: st ? st.studentId : (existingRecord?.studentId || sid || '-'),
+      studentName: st ? st.name : (existingRecord?.studentName || sid || '-'),
+      studentClass: st ? `${st.grade}/${st.room}` : (existingRecord?.studentClass || '-'),
+      plateNumber,
+      plateProvince: document.getElementById('motorcycle-province').value.trim() || 'สุรินทร์',
+      brand: document.getElementById('motorcycle-brand').value,
+      model: document.getElementById('motorcycle-model').value.trim(),
+      color: document.getElementById('motorcycle-color').value.trim(),
+      stickerNo: document.getElementById('motorcycle-sticker').value.trim(),
+      licenseStatus: document.getElementById('motorcycle-license').value,
+      taxStatus: document.getElementById('motorcycle-tax').value,
+      condition: document.getElementById('motorcycle-condition').value,
+      phone: document.getElementById('motorcycle-phone').value.trim() || st?.parentPhone || '',
+      note: document.getElementById('motorcycle-note').value.trim(),
+      imageUrl,
+      recordedBy: STATE.currentUser?.name || 'ครูงานกิจการนักเรียน',
+      createdAt: existingRecord?.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+
+    STATE.motorcycles[key] = motoData;
+    await fbSet(`motorcycles/${key}`, motoData);
+
+    closeModal('modal-motorcycle');
+    renderAllViews();
+    showToast(existingKey ? 'อัปเดตข้อมูลทะเบียนรถเรียบร้อยแล้ว' : 'ลงทะเบียนรถจักรยานยนต์นักเรียนเรียบร้อยแล้ว', 'success');
+  } catch (err) {
+    console.error(err);
+    statusEl.classList.add('hidden');
+    showToast(err.message || 'เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ', 'danger');
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+
+async function deleteMotorcycle(key) {
+  const m = STATE.motorcycles[key];
+  if (!m) return;
+  const label = `${m.plateNumber || ''} (${m.plateProvince || 'สุรินทร์'}) • ${m.brand || ''} ${m.model || ''} — ${m.studentName || ''}`;
+  const ok = await showConfirmPopup({
+    title: 'ยืนยันการลบข้อมูลทะเบียนรถ',
+    message: 'คุณต้องการลบข้อมูลทะเบียนรถจักรยานยนต์รายการนี้ออกจากระบบใช่หรือไม่?',
+    highlight: label
+  });
+  if (!ok) return;
+  delete STATE.motorcycles[key];
+  await fbDelete(`motorcycles/${key}`);
+  renderAllViews();
+  showToast('ลบข้อมูลทะเบียนรถจักรยานยนต์เรียบร้อยแล้ว', 'info');
+}
+
+function csvEscapeCell(val) {
+  const str = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+  if (/[",]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function exportMotorcyclesCSV() {
+  const { filtered } = getFilteredMotorcycleEntries();
+  if (filtered.length === 0) {
+    showToast('ไม่มีข้อมูลทะเบียนรถจักรยานยนต์สำหรับส่งออก', 'warning');
+    return;
+  }
+
+  const headers = [
+    'ลำดับ',
+    'หมายเลขทะเบียนรถ',
+    'จังหวัด',
+    'เลขสติกเกอร์โรงเรียน',
+    'ยี่ห้อรถ',
+    'รุ่นรถ',
+    'สีรถ',
+    'รหัสนักเรียน',
+    'ชื่อ-สกุลนักเรียน',
+    'ชั้นเรียน',
+    'ครูที่ปรึกษา',
+    'เบอร์โทรติดต่อ',
+    'ใบอนุญาตขับขี่',
+    'ภาษี/พ.ร.บ.',
+    'สภาพรถ',
+    'หมายเหตุ',
+    'ลิงก์รูปถ่ายรถ'
+  ];
+
+  const rows = filtered.map(({ m, meta }, idx) => [
+    idx + 1,
+    m.plateNumber || '',
+    m.plateProvince || 'สุรินทร์',
+    m.stickerNo || '',
+    m.brand || '',
+    m.model || '',
+    m.color || '',
+    meta.studentId,
+    meta.studentName,
+    meta.studentClass,
+    meta.advisor,
+    meta.phone,
+    m.licenseStatus || '',
+    m.taxStatus || '',
+    m.condition || '',
+    m.note || '',
+    m.imageUrl || ''
+  ]);
+
+  const csvContent =
+    '\uFEFF' + [headers, ...rows].map(r => r.map(csvEscapeCell).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ทะเบียนรถจักรยานยนต์นักเรียน_พนมดงรักวิทยา_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`ส่งออกข้อมูลทะเบียนรถ ${filtered.length} คัน เป็นไฟล์ CSV แล้ว`, 'success');
+}
+
+// --- Motorcycle CSV Bulk Import ---
+let motorcycleCsvBatchFiles = [];
+let parsedCSVMotorcycles = [];
+
+function openMotorcycleCSVImportModal() {
+  clearMotorcycleCSVQueue();
+  openModal('modal-motorcycle-csv-import');
+  lucide.createIcons();
+}
+
+function clearMotorcycleCSVQueue() {
+  motorcycleCsvBatchFiles = [];
+  parsedCSVMotorcycles = [];
+  const fileInput = document.getElementById('motorcycle-csv-file-input');
+  const fileNameEl = document.getElementById('motorcycle-csv-file-name');
+  const previewSec = document.getElementById('motorcycle-csv-preview-section');
+  const confirmBtn = document.getElementById('motorcycle-csv-confirm-btn');
+  if (fileInput) fileInput.value = '';
+  if (fileNameEl) fileNameEl.textContent = 'คลิกเพื่อเลือกไฟล์ .CSV ทะเบียนรถจักรยานยนต์นักเรียน';
+  previewSec?.classList.add('hidden');
+  if (confirmBtn) confirmBtn.disabled = true;
+}
+
+async function handleMotorcycleCSVFileSelect(event) {
+  const files = Array.from(event.target.files || []);
+  if (files.length === 0) return;
+
+  for (const file of files) {
+    const buffer = await file.arrayBuffer();
+    motorcycleCsvBatchFiles.push({ name: file.name, buffer });
+  }
+
+  const fileNameEl = document.getElementById('motorcycle-csv-file-name');
+  if (fileNameEl) {
+    fileNameEl.textContent = `เลือกแล้ว ${motorcycleCsvBatchFiles.length} ไฟล์ (${motorcycleCsvBatchFiles.map(f => f.name).join(', ')})`;
+  }
+  event.target.value = '';
+  reparseSelectedMotorcycleCSV();
+}
+
+function normalizeMotorcycleBrand(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return 'Honda';
+  if (/honda|ฮอนด้า|wave|เวฟ|scoopy|pcx|click|dream|giorno|forza|msx/i.test(t)) return 'Honda';
+  if (/yamaha|ยามาฮ่า|finn|ฟินน์|filano|grand|mio|fino|nmax|aerox|exciter|r15/i.test(t)) return 'Yamaha';
+  if (/gpx|จีพีเอ็กซ์/i.test(t)) return 'GPX';
+  if (/suzuki|ซูซูกิ|smash/i.test(t)) return 'Suzuki';
+  if (/kawasaki|คาวาซากิ/i.test(t)) return 'Kawasaki';
+  if (/vespa|เวสป้า/i.test(t)) return 'Vespa';
+  if (/ไฟฟ้า|ev|deco|lion|sleek/i.test(t)) return 'รถไฟฟ้า (EV)';
+  return t;
+}
+
+function normalizeMotorcycleLicense(raw) {
+  const t = String(raw || '').trim();
+  if (/ไม่มี|ยังไม่มี|no/i.test(t)) return 'ไม่มีใบขับขี่';
+  if (/มี|yes|✓/i.test(t)) return 'มีใบขับขี่';
+  return 'ไม่มีใบขับขี่';
+}
+
+function normalizeMotorcycleTax(raw) {
+  const t = String(raw || '').trim();
+  if (/ขาด|ไม่มี|หมดอายุ/i.test(t)) return 'ขาดต่อ/ไม่ระบุ';
+  return 'ต่อภาษี/พ.ร.บ.ครบ';
+}
+
+function normalizeMotorcycleCondition(raw) {
+  const t = String(raw || '').trim();
+  if (/ดัดแปลง|ท่อดัง|แต่งซิ่ง|ผิดระเบียบ/i.test(t)) return 'ดัดแปลงสภาพ/ท่อดัง';
+  if (/รอแก้ไข|ไม่ติดกระจก|ตักเตือน/i.test(t)) return 'รอแก้ไขสภาพรถ';
+  return 'ถูกระเบียบ';
+}
+
+function parseSingleMotorcycleCSVText(text, matchStudent) {
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0);
+
+  if (lines.length === 0) return [];
+
+  // Default column order matching sample CSV:
+  // 0: รหัสนักเรียน, 1: ชื่อ-สกุล, 2: ชั้น, 3: หมายเลขทะเบียนรถ, 4: จังหวัด, 5: ยี่ห้อรถ, 6: รุ่นรถ, 7: สีรถ, 8: เลขสติกเกอร์, 9: ใบขับขี่, 10: ภาษี/พ.ร.บ., 11: สภาพรถ, 12: เบอร์โทร, 13: หมายเหตุ
+  let idxStudentId = 0;
+  let idxName = 1;
+  let idxClass = 2;
+  let idxPlate = 3;
+  let idxProvince = 4;
+  let idxBrand = 5;
+  let idxModel = 6;
+  let idxColor = 7;
+  let idxSticker = 8;
+  let idxLicense = 9;
+  let idxTax = 10;
+  let idxCondition = 11;
+  let idxPhone = 12;
+  let idxNote = 13;
+
+  const applyHeaderMapping = cols => {
+    idxStudentId = -1;
+    idxName = -1;
+    idxClass = -1;
+    idxPlate = -1;
+    idxProvince = -1;
+    idxBrand = -1;
+    idxModel = -1;
+    idxColor = -1;
+    idxSticker = -1;
+    idxLicense = -1;
+    idxTax = -1;
+    idxCondition = -1;
+    idxPhone = -1;
+    idxNote = -1;
+
+    cols.forEach((col, idx) => {
+      const c = col.replace(/\s+/g, '');
+      if (/รหัสประจำตัว|รหัสนักเรียน|^รหัส$|studentid/i.test(c)) idxStudentId = idx;
+      else if ((/ชื่อ-สกุล|ชื่อ-นามสกุล|ชื่อนักเรียน|รายชื่อ|^ชื่อ$|ผู้ขับขี่/i.test(c)) && !/ครู|ผู้ปกครอง/i.test(c)) idxName = idx;
+      else if (/^(ชั้น|ระดับชั้น|ห้อง|ชั้นเรียน|ระดับชั้น\/ห้อง|class|grade)$/i.test(c)) idxClass = idx;
+      else if (/ทะเบียน|ป้ายทะเบียน|เลขทะเบียน|plate/i.test(c)) idxPlate = idx;
+      else if (/จังหวัด|province/i.test(c)) idxProvince = idx;
+      else if (/ยี่ห้อ|brand/i.test(c)) idxBrand = idx;
+      else if (/รุ่น|model/i.test(c)) idxModel = idx;
+      else if (/^สี|สีรถ|color/i.test(c)) idxColor = idx;
+      else if (/สติกเกอร์|สติ๊กเกอร์|บัตรอนุญาต|sticker/i.test(c)) idxSticker = idx;
+      else if (/ใบขับขี่|ใบอนุญาตขับขี่|license/i.test(c)) idxLicense = idx;
+      else if (/พ\.?ร\.?บ\.?|ภาษี|tax/i.test(c)) idxTax = idx;
+      else if (/สภาพรถ|การตรวจสภาพ|ระเบียบ|condition/i.test(c)) idxCondition = idx;
+      else if (/เบอร์|โทร|ติดต่อ|phone|tel/i.test(c)) idxPhone = idx;
+      else if (/หมายเหตุ|รายละเอียด|เพิ่มเติม|note|remark/i.test(c)) idxNote = idx;
+    });
+  };
+
+  const results = [];
+
+  for (let r = 0; r < lines.length; r++) {
+    const rawCols = parseCSVLine(lines[r]);
+    const cols = rawCols.map(c => String(c || '').replace(/^['"]+|['"]+$/g, '').trim());
+    if (cols.length < 2) continue;
+
+    const isHeaderRow = cols.some(cell =>
+      /^(หมายเลขทะเบียนรถ|ทะเบียนรถ|ป้ายทะเบียน|ยี่ห้อรถ|เลขสติกเกอร์.*|ใบขับขี่|ใบอนุญาตขับขี่)$/i.test(cell.replace(/\s+/g, ''))
+    );
+
+    if (isHeaderRow) {
+      applyHeaderMapping(cols);
+      continue;
+    }
+
+    const rawId = idxStudentId >= 0 ? cols[idxStudentId] || '' : '';
+    const rawName = idxName >= 0 ? cols[idxName] || '' : '';
+    const rawClass = idxClass >= 0 ? cols[idxClass] || '' : '';
+    const rawPlate = idxPlate >= 0 ? cols[idxPlate] || '' : '';
+
+    if (!rawPlate && !rawName && !rawId) continue;
+
+    const matched = matchStudent(rawId, rawName, rawClass);
+    const matchedKey = matched ? matched[0] : null;
+    const matchedStudent = matched ? matched[1] : null;
+
+    const finalStudentId = matchedStudent
+      ? matchedStudent.studentId
+      : (rawId ? (/^\d{4}$/.test(rawId) ? '0' + rawId : rawId) : '-');
+    const finalStudentName = matchedStudent ? matchedStudent.name : (rawName || '-');
+    const finalStudentClass = matchedStudent
+      ? `${matchedStudent.grade}/${matchedStudent.room}`
+      : (normalizeClassroomText(rawClass) || rawClass || '-');
+
+    results.push({
+      studentId: finalStudentId,
+      studentName: finalStudentName,
+      studentClass: finalStudentClass,
+      plateNumber: rawPlate || 'รอป้ายทะเบียน',
+      plateProvince: (idxProvince >= 0 && cols[idxProvince]) ? cols[idxProvince] : 'สุรินทร์',
+      brand: normalizeMotorcycleBrand(idxBrand >= 0 ? cols[idxBrand] : 'Honda'),
+      model: idxModel >= 0 ? cols[idxModel] || '' : '',
+      color: (idxColor >= 0 && cols[idxColor]) ? cols[idxColor] : '-',
+      stickerNo: idxSticker >= 0 ? cols[idxSticker] || '' : '',
+      licenseStatus: normalizeMotorcycleLicense(idxLicense >= 0 ? cols[idxLicense] : ''),
+      taxStatus: normalizeMotorcycleTax(idxTax >= 0 ? cols[idxTax] : ''),
+      condition: normalizeMotorcycleCondition(idxCondition >= 0 ? cols[idxCondition] : ''),
+      phone: (idxPhone >= 0 && cols[idxPhone]) ? cols[idxPhone] : (matchedStudent?.parentPhone || ''),
+      note: idxNote >= 0 ? cols[idxNote] || '' : '',
+      _matchedKey: matchedKey
+    });
+  }
+
+  return results;
+}
+
+function reparseSelectedMotorcycleCSV() {
+  if (motorcycleCsvBatchFiles.length === 0) return;
+  const encodingMode = document.getElementById('motorcycle-csv-encoding')?.value || 'auto';
+  const matchStudent = buildStudentMatcher();
+  const combined = [];
+
+  motorcycleCsvBatchFiles.forEach(f => {
+    const text = decodeCSVBuffer(f.buffer, encodingMode);
+    const rows = parseSingleMotorcycleCSVText(text, matchStudent);
+    combined.push(...rows);
+  });
+
+  parsedCSVMotorcycles = combined;
+  renderMotorcycleCSVPreview();
+}
+
+function renderMotorcycleCSVPreview() {
+  const section = document.getElementById('motorcycle-csv-preview-section');
+  const countEl = document.getElementById('motorcycle-csv-preview-count');
+  const matchBadgeEl = document.getElementById('motorcycle-csv-match-badge');
+  const tbody = document.getElementById('motorcycle-csv-preview-tbody');
+  const confirmBtn = document.getElementById('motorcycle-csv-confirm-btn');
+
+  if (parsedCSVMotorcycles.length === 0) {
+    section?.classList.add('hidden');
+    if (confirmBtn) confirmBtn.disabled = true;
+    showToast('ไม่พบข้อมูลทะเบียนรถจักรยานยนต์ในไฟล์ CSV ที่เลือก', 'warning');
+    return;
+  }
+
+  const matchedCount = parsedCSVMotorcycles.filter(m => Boolean(m._matchedKey)).length;
+  section.classList.remove('hidden');
+  confirmBtn.disabled = false;
+  countEl.textContent = `พบข้อมูลรถจักรยานยนต์ทั้งหมด ${parsedCSVMotorcycles.length} คัน`;
+
+  if (matchBadgeEl) {
+    matchBadgeEl.textContent = `จับคู่นักเรียนในระบบได้ ${matchedCount}/${parsedCSVMotorcycles.length} รายการ`;
+    matchBadgeEl.className = matchedCount === parsedCSVMotorcycles.length ? 'badge badge-success' : 'badge badge-warning';
+  }
+
+  tbody.innerHTML = parsedCSVMotorcycles.slice(0, 150).map((m, idx) => `
+    <tr>
+      <td class="text-center text-slate-500 font-semibold">${idx + 1}</td>
+      <td>
+        <div class="font-bold text-slate-900">${escapeHtml(m.plateNumber)}</div>
+        <div class="text-[11px] text-slate-500">${escapeHtml(m.plateProvince)}</div>
+      </td>
+      <td>
+        <div class="font-semibold text-slate-800">${escapeHtml(m.brand)} ${escapeHtml(m.model)}</div>
+        <div class="text-[11px] text-slate-500">สี: ${escapeHtml(m.color)}</div>
+      </td>
+      <td class="font-semibold text-slate-900">${escapeHtml(m.studentName)}</td>
+      <td><span class="badge badge-neutral">${escapeHtml(m.studentClass)}</span></td>
+      <td>
+        ${m._matchedKey
+          ? `<span class="badge badge-success font-mono">✓ ${escapeHtml(m.studentId)}</span>`
+          : `<span class="badge badge-warning">${escapeHtml(m.studentId || 'ไม่พบรหัส')}</span>`
+        }
+      </td>
+      <td><span class="badge ${m.licenseStatus === 'มีใบขับขี่' ? 'badge-success' : 'badge-warning'}">${escapeHtml(m.licenseStatus)}</span></td>
+      <td><span class="badge ${m.condition === 'ถูกระเบียบ' ? 'badge-success' : 'badge-danger'}">${escapeHtml(m.condition)}</span></td>
+    </tr>
+  `).join('');
+
+  lucide.createIcons();
+}
+
+function normalizePlateLookupKey(plate) {
+  return String(plate || '').replace(/[\s-]+/g, '').toLowerCase();
+}
+
+async function confirmMotorcycleCSVImport() {
+  if (parsedCSVMotorcycles.length === 0) return;
+
+  const btn = document.getElementById('motorcycle-csv-confirm-btn');
+  const overwrite = document.getElementById('motorcycle-csv-overwrite')?.checked ?? true;
+  btn.disabled = true;
+  btn.innerHTML = '<span>กำลังบันทึกทะเบียนรถขึ้น Firebase...</span>';
+
+  const existingPlateMap = {};
+  Object.entries(STATE.motorcycles || {}).forEach(([k, m]) => {
+    const pKey = normalizePlateLookupKey(m?.plateNumber);
+    if (pKey && pKey !== 'รอป้ายทะเบียน') {
+      existingPlateMap[pKey] = k;
+    }
+  });
+
+  const baseTs = Date.now();
+  const nowIso = new Date().toISOString();
+  const recorder = STATE.currentUser?.name || 'ครูงานกิจการนักเรียน';
+  const patchPayload = {};
+  let addedCount = 0;
+  let updatedCount = 0;
+
+  parsedCSVMotorcycles.forEach((item, idx) => {
+    const pKey = normalizePlateLookupKey(item.plateNumber);
+    const existingKey = pKey && pKey !== 'รอป้ายทะเบียน' ? existingPlateMap[pKey] : null;
+
+    if (existingKey) {
+      if (overwrite) {
+        const prev = STATE.motorcycles[existingKey] || {};
+        const merged = {
+          ...prev,
+          studentId: item.studentId !== '-' ? item.studentId : (prev.studentId || '-'),
+          studentName: item.studentName !== '-' ? item.studentName : (prev.studentName || '-'),
+          studentClass: item.studentClass !== '-' ? item.studentClass : (prev.studentClass || '-'),
+          plateNumber: item.plateNumber || prev.plateNumber,
+          plateProvince: item.plateProvince || prev.plateProvince || 'สุรินทร์',
+          brand: item.brand || prev.brand || 'Honda',
+          model: item.model || prev.model || '',
+          color: item.color !== '-' ? item.color : (prev.color || '-'),
+          stickerNo: item.stickerNo || prev.stickerNo || '',
+          licenseStatus: item.licenseStatus || prev.licenseStatus || 'ไม่มีใบขับขี่',
+          taxStatus: item.taxStatus || prev.taxStatus || 'ต่อภาษี/พ.ร.บ.ครบ',
+          condition: item.condition || prev.condition || 'ถูกระเบียบ',
+          phone: item.phone || prev.phone || '',
+          note: item.note || prev.note || '',
+          imageUrl: prev.imageUrl || '',
+          recordedBy: recorder,
+          createdAt: prev.createdAt || nowIso,
+          updatedAt: nowIso
+        };
+        STATE.motorcycles[existingKey] = merged;
+        patchPayload[existingKey] = merged;
+        updatedCount++;
+      }
+    } else {
+      const newKey = `m_${baseTs}_${idx}`;
+      const record = {
+        studentId: item.studentId,
+        studentName: item.studentName,
+        studentClass: item.studentClass,
+        plateNumber: item.plateNumber,
+        plateProvince: item.plateProvince,
+        brand: item.brand,
+        model: item.model,
+        color: item.color,
+        stickerNo: item.stickerNo,
+        licenseStatus: item.licenseStatus,
+        taxStatus: item.taxStatus,
+        condition: item.condition,
+        phone: item.phone,
+        note: item.note,
+        imageUrl: '',
+        recordedBy: recorder,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      STATE.motorcycles[newKey] = record;
+      patchPayload[newKey] = record;
+      if (pKey && pKey !== 'รอป้ายทะเบียน') existingPlateMap[pKey] = newKey;
+      addedCount++;
+    }
+  });
+
+  if (Object.keys(patchPayload).length > 0) {
+    await fbPatch('motorcycles', patchPayload);
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>ยืนยันนำเข้าทะเบียนรถ</span>';
+  closeModal('modal-motorcycle-csv-import');
+  renderAllViews();
+  showToast(`นำเข้าทะเบียนรถสำเร็จ! (เพิ่มใหม่ ${addedCount} คัน, อัปเดต ${updatedCount} คัน)`, 'success');
+}
+
+function downloadSampleMotorcycleCSV() {
+  const sampleRows = [
+    ['รหัสนักเรียน', 'ชื่อ-สกุล', 'ชั้น', 'หมายเลขทะเบียนรถ', 'จังหวัด', 'ยี่ห้อรถ', 'รุ่นรถ', 'สีรถ', 'เลขสติกเกอร์', 'ใบขับขี่', 'พ.ร.บ.', 'สภาพรถ', 'เบอร์โทร', 'หมายเหตุ'],
+    ['08356', 'นายอดิศร คลุ้มกระโทก', 'ม.6/1', '1กข 4512', 'สุรินทร์', 'Honda', 'Wave 110i', 'ดำ-แดง', 'พ.ด.ว. 001', 'มีใบขับขี่', 'ต่อภาษี/พ.ร.บ.ครบ', 'ถูกระเบียบ', '081-234-5678', 'สวมหมวกกันน็อกครบ'],
+    ['09756', 'นายธีรศักดิ์ สุโขรัมย์', 'ม.5/4', 'ขกต 892', 'สุรินทร์', 'Yamaha', 'Finn 115i', 'น้ำเงิน-ดำ', 'พ.ด.ว. 002', 'ไม่มีใบขับขี่', 'ต่อภาษี/พ.ร.บ.ครบ', 'รอแก้ไขสภาพรถ', '089-876-5432', 'ตักเตือนให้ติดกระจกมองข้าง']
+  ];
+  const csvContent = '\uFEFF' + sampleRows.map(r => r.join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ตัวอย่างไฟล์นำเข้าทะเบียนรถจักรยานยนต์_พนมดงรักวิทยา.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 // ================= CUSTOM CONFIRM POPUP =================
 
 function showConfirmPopup({ title = 'ยืนยันการดำเนินการ', message = 'คุณแน่ใจหรือไม่?', highlight = '' } = {}) {
@@ -5091,13 +5984,14 @@ async function initApp() {
   document.getElementById('form-leave').addEventListener('submit', handleLeaveSubmit);
   document.getElementById('form-behavior').addEventListener('submit', handleBehaviorSubmit);
   document.getElementById('form-probation').addEventListener('submit', handleProbationSubmit);
+  document.getElementById('form-motorcycle').addEventListener('submit', handleMotorcycleSubmit);
 
   // Bind searchable student pickers
-  ['leave', 'behavior', 'probation'].forEach(prefix => bindStudentPickerEvents(prefix));
+  ['leave', 'behavior', 'probation', 'motorcycle'].forEach(prefix => bindStudentPickerEvents(prefix));
 
   // Close open student picker dropdowns when clicking outside their combobox
   document.addEventListener('click', e => {
-    ['leave', 'behavior', 'probation'].forEach(prefix => {
+    ['leave', 'behavior', 'probation', 'motorcycle'].forEach(prefix => {
       const box = document.getElementById(`${prefix}-student-combobox`);
       const dropdown = document.getElementById(`${prefix}-student-dropdown`);
       if (box && dropdown && !box.contains(e.target)) {
