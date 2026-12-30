@@ -2018,6 +2018,7 @@ function renderBehaviorReportView() {
 
   const topCategoryText =
     sortedCategories.length > 0 ? `${sortedCategories[0].label} (${sortedCategories[0].count} ครั้ง)` : '-';
+  const affectedClassroomsCount = Object.keys(classCounts).filter(c => c && c !== '-').length;
 
   const kpiGrid = document.getElementById('report-kpi-grid');
   if (kpiGrid) {
@@ -2031,8 +2032,8 @@ function renderBehaviorReportView() {
         <div class="text-2xl font-extrabold text-blue-900 mt-0.5">${uniqueStudentSet.size} <span class="text-xs font-semibold">คน</span></div>
       </div>
       <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80">
-        <div class="text-xs font-semibold text-amber-800">คะแนนความประพฤติที่หักรวม</div>
-        <div class="text-2xl font-extrabold text-amber-900 mt-0.5">-${totalPointsDeducted} <span class="text-xs font-semibold">คะแนน</span></div>
+        <div class="text-xs font-semibold text-amber-800">จำนวนห้องเรียนที่พบ</div>
+        <div class="text-2xl font-extrabold text-amber-900 mt-0.5">${affectedClassroomsCount} <span class="text-xs font-semibold">ห้อง</span></div>
       </div>
       <div class="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200/80">
         <div class="text-xs font-semibold text-purple-700">พฤติกรรมที่พบสูงสุด</div>
@@ -2089,8 +2090,15 @@ function renderBehaviorReportView() {
     }
   }
 
-  // Offending Students Table (Incidents mode vs Grouped-by-Student mode)
-  const tableMode = document.getElementById('report-table-mode')?.value || 'incidents';
+  // Pre-count offenses per student within the selected report period
+  const studentPeriodCounts = {};
+  enrichedRows.forEach(r => {
+    const sKey = r.resolvedId && r.resolvedId !== '-' ? r.resolvedId : `${r.resolvedName}|${r.resolvedClass}`;
+    studentPeriodCounts[sKey] = (studentPeriodCounts[sKey] || 0) + 1;
+  });
+
+  // Offending Students Table (Grouped-by-Student mode vs Incidents mode — without showing deducted/remaining points)
+  const tableMode = document.getElementById('report-table-mode')?.value || 'students';
   const thead = document.getElementById('report-students-thead');
   const tbody = document.getElementById('report-students-tbody');
   const badgeEl = document.getElementById('report-table-count-badge');
@@ -2105,10 +2113,8 @@ function renderBehaviorReportView() {
         <th>ชื่อ - สกุล</th>
         <th>ชั้น</th>
         <th>ครูที่ปรึกษา</th>
-        <th class="text-center">จำนวนครั้งที่ผิด</th>
+        <th class="text-center">จำนวนครั้งที่กระทำผิด</th>
         <th>สรุปพฤติกรรม / วิชา</th>
-        <th class="text-center">หักคะแนนรวม</th>
-        <th class="text-center">คะแนนคงเหลือ</th>
       </tr>
     `;
 
@@ -2122,46 +2128,37 @@ function renderBehaviorReportView() {
           studentClass: r.resolvedClass,
           advisor: r.resolvedAdvisor,
           count: 0,
-          totalPoints: 0,
-          remainingScore: r.remainingScore,
           details: []
         };
       }
       groupedMap[gKey].count += 1;
-      groupedMap[gKey].totalPoints += Number(r.points || 0);
       const summaryItem = `${r.category}${r.detail && r.detail !== r.category ? ` (${r.detail})` : ''}`;
-      if (groupedMap[gKey].details.length < 4 && !groupedMap[gKey].details.includes(summaryItem)) {
+      if (groupedMap[gKey].details.length < 5 && !groupedMap[gKey].details.includes(summaryItem)) {
         groupedMap[gKey].details.push(summaryItem);
       }
     });
 
     const groupedList = Object.values(groupedMap).sort(
-      (a, b) => b.count - a.count || b.totalPoints - a.totalPoints || thCollator.compare(a.studentClass, b.studentClass)
+      (a, b) => b.count - a.count || thCollator.compare(a.studentClass, b.studentClass) || thCollator.compare(a.studentName, b.studentName)
     );
 
     if (badgeEl) badgeEl.textContent = `นักเรียน ${groupedList.length} คน (รวม ${totalIncidents} ครั้ง)`;
 
     if (groupedList.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-400">ไม่มีรายชื่อนักเรียนที่กระทำผิดในช่วงเวลาที่เลือก</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400">ไม่มีรายชื่อนักเรียนที่กระทำผิดในช่วงเวลาที่เลือก</td></tr>`;
     } else {
       tbody.innerHTML = groupedList
-        .map((g, i) => {
-          const scoreDisplay = g.remainingScore !== null ? `${g.remainingScore} / 100` : '-';
-          const scoreCls = g.remainingScore !== null && g.remainingScore <= 60 ? 'text-rose-600 font-bold' : 'text-slate-800 font-semibold';
-          return `
-            <tr>
-              <td class="text-center font-semibold text-slate-500">${i + 1}</td>
-              <td class="font-mono font-bold text-blue-900">${escapeHtml(g.studentId)}</td>
-              <td class="font-semibold text-slate-900">${escapeHtml(g.studentName)}</td>
-              <td><span class="badge badge-neutral">${escapeHtml(g.studentClass)}</span></td>
-              <td class="text-xs text-slate-700">${escapeHtml(g.advisor)}</td>
-              <td class="text-center"><span class="badge badge-danger">${g.count} ครั้ง</span></td>
-              <td class="text-xs text-slate-700 max-w-xs">${escapeHtml(g.details.join(', '))}</td>
-              <td class="text-center font-bold text-rose-600">-${g.totalPoints}</td>
-              <td class="text-center ${scoreCls}">${escapeHtml(scoreDisplay)}</td>
-            </tr>
-          `;
-        })
+        .map((g, i) => `
+          <tr>
+            <td class="text-center font-semibold text-slate-500">${i + 1}</td>
+            <td class="font-mono font-bold text-blue-900">${escapeHtml(g.studentId)}</td>
+            <td class="font-semibold text-slate-900">${escapeHtml(g.studentName)}</td>
+            <td><span class="badge badge-neutral">${escapeHtml(g.studentClass)}</span></td>
+            <td class="text-xs text-slate-700">${escapeHtml(g.advisor)}</td>
+            <td class="text-center"><span class="badge badge-danger">${g.count} ครั้ง</span></td>
+            <td class="text-xs text-slate-700 max-w-sm">${escapeHtml(g.details.join(', '))}</td>
+          </tr>
+        `)
         .join('');
     }
   } else {
@@ -2175,20 +2172,19 @@ function renderBehaviorReportView() {
         <th>ครูที่ปรึกษา</th>
         <th>ประเภทพฤติกรรม</th>
         <th>รายละเอียด / วิชา / สถานที่</th>
-        <th class="text-center">หักคะแนน</th>
-        <th class="text-center">คงเหลือ</th>
+        <th class="text-center">จำนวนครั้งรวม</th>
       </tr>
     `;
 
     if (badgeEl) badgeEl.textContent = `${enrichedRows.length} รายการ (${uniqueStudentSet.size} คน)`;
 
     if (enrichedRows.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="10" class="text-center py-8 text-slate-400">ไม่มีรายชื่อนักเรียนที่กระทำผิดในช่วงเวลาที่เลือก</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-400">ไม่มีรายชื่อนักเรียนที่กระทำผิดในช่วงเวลาที่เลือก</td></tr>`;
     } else {
       tbody.innerHTML = enrichedRows
         .map((r, i) => {
-          const scoreDisplay = r.remainingScore !== null ? `${r.remainingScore}` : '-';
-          const scoreCls = r.remainingScore !== null && r.remainingScore <= 60 ? 'text-rose-600 font-bold' : 'text-emerald-700 font-semibold';
+          const sKey = r.resolvedId && r.resolvedId !== '-' ? r.resolvedId : `${r.resolvedName}|${r.resolvedClass}`;
+          const totalTimes = studentPeriodCounts[sKey] || 1;
           return `
             <tr>
               <td class="text-center font-semibold text-slate-500">${i + 1}</td>
@@ -2199,8 +2195,7 @@ function renderBehaviorReportView() {
               <td class="text-xs text-slate-700">${escapeHtml(r.resolvedAdvisor)}</td>
               <td><span class="badge ${getBehaviorBadgeClass(r.category)}">${escapeHtml(r.category)}</span></td>
               <td class="text-xs text-slate-800 max-w-xs">${escapeHtml(r.detail || r.location || '-')}</td>
-              <td class="text-center font-bold text-rose-600">-${r.points}</td>
-              <td class="text-center ${scoreCls}">${escapeHtml(scoreDisplay)}</td>
+              <td class="text-center"><span class="badge badge-danger">${totalTimes} ครั้ง</span></td>
             </tr>
           `;
         })
@@ -2308,8 +2303,8 @@ function buildLineChartCardHtml({ periodLabel, filterSummary, reporterText, tota
           <div style="font-size:28px;font-weight:800;color:#1e3a8a;line-height:1.2;margin-top:2px;">${uniqueStudentCount} <span style="font-size:15px;font-weight:700;">คน</span></div>
         </div>
         <div style="background:#ffffff;border:1.5px solid #fde68a;border-radius:16px;padding:14px 16px;">
-          <div style="font-size:13.5px;font-weight:700;color:#b45309;">คะแนนความประพฤติที่หักรวม</div>
-          <div style="font-size:28px;font-weight:800;color:#78350f;line-height:1.2;margin-top:2px;">-${totalPoints} <span style="font-size:15px;font-weight:700;">คะแนน</span></div>
+          <div style="font-size:13.5px;font-weight:700;color:#b45309;">จำนวนห้องเรียนที่พบ</div>
+          <div style="font-size:28px;font-weight:800;color:#78350f;line-height:1.2;margin-top:2px;">${sortedClassrooms.length} <span style="font-size:15px;font-weight:700;">ห้อง</span></div>
         </div>
         <div style="background:#ffffff;border:1.5px solid #e9d5ff;border-radius:16px;padding:14px 16px;">
           <div style="font-size:13.5px;font-weight:700;color:#7e22ce;">พฤติกรรมที่พบสูงสุด</div>
@@ -2346,18 +2341,12 @@ function buildLineChartCardHtml({ periodLabel, filterSummary, reporterText, tota
 function buildLineStudentListCardHtml({ periodLabel, chunkRows, startIndex, totalRows, pageNumber, totalPages, isGroupedMode }) {
   const rowsHtml = chunkRows.map((row, idx) => {
     const num = startIndex + idx + 1;
-    const remScore = row.remainingScore !== null && row.remainingScore !== undefined ? row.remainingScore : '-';
-    const lowScore = typeof remScore === 'number' && remScore <= 60;
-    const scoreBadgeBg = lowScore ? '#fee2e2' : '#dcfce7';
-    const scoreBadgeColor = lowScore ? '#b91c1c' : '#166534';
-
-    const countTag = isGroupedMode
-      ? `<span style="background:#ffe4e6;color:#be123c;font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;">ผิด ${row.count} ครั้ง (-${row.totalPoints})</span>`
-      : `<span style="background:#ffe4e6;color:#be123c;font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;">${escapeHtml(row.category)} (-${row.points})</span>`;
+    const offenseTimes = isGroupedMode ? row.count : (row.studentTotalCount || 1);
+    const countTag = `<span style="background:#ffe4e6;color:#be123c;font-size:13.5px;font-weight:800;padding:3px 11px;border-radius:999px;white-space:nowrap;">กระทำผิด ${offenseTimes} ครั้ง</span>`;
 
     const detailLine = isGroupedMode
       ? row.detailsText
-      : `${row.detail || row.location || row.category}${row.dateLabel ? ` • (${row.dateLabel})` : ''}`;
+      : `${row.category} — ${row.detail || row.location || row.category}${row.dateLabel ? ` (${row.dateLabel})` : ''}`;
 
     return `
       <div style="background:#ffffff;border:1.5px solid #cbd5e1;border-radius:16px;padding:13px 15px;margin-bottom:9px;">
@@ -2368,9 +2357,8 @@ function buildLineStudentListCardHtml({ periodLabel, chunkRows, startIndex, tota
             <span style="background:#dbeafe;color:#1e3a8a;font-size:14px;font-weight:800;padding:2px 10px;border-radius:999px;">${escapeHtml(row.studentClass)}</span>
             <span style="font-size:13px;font-weight:600;color:#475569;">รหัส ${escapeHtml(row.studentId)}</span>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div style="display:flex;align-items:center;">
             ${countTag}
-            <span style="background:${scoreBadgeBg};color:${scoreBadgeColor};font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;">เหลือ ${escapeHtml(remScore)}</span>
           </div>
         </div>
         <div style="font-size:14.5px;font-weight:600;color:#1e293b;line-height:1.45;margin-bottom:3px;">
@@ -2513,7 +2501,13 @@ async function downloadBehaviorReportImage(triggerBtn = null) {
       ? Object.entries(subjCounts).sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count }))
       : Object.entries(dateCounts).sort(([a], [b]) => a.localeCompare(b)).slice(-10).map(([d, count]) => ({ label: formatThaiDateShort(d), count }));
 
-    // Prepare student list rows (either grouped per student or per incident)
+    // Prepare student list rows (either grouped per student or per incident, counting offenses without points)
+    const perStudentTotals = {};
+    enrichedRows.forEach(r => {
+      const k = r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`;
+      perStudentTotals[k] = (perStudentTotals[k] || 0) + 1;
+    });
+
     let displayRows = [];
     const isGroupedMode = tableMode === 'students';
     if (isGroupedMode) {
@@ -2526,22 +2520,22 @@ async function downloadBehaviorReportImage(triggerBtn = null) {
             studentName: r.studentName,
             studentClass: r.studentClass,
             advisor: r.advisor,
-            remainingScore: r.remainingScore,
             count: 0,
-            totalPoints: 0,
             details: []
           };
         }
         gMap[k].count += 1;
-        gMap[k].totalPoints += Number(r.points || 0);
         const itemTxt = `${r.category}${r.detail && r.detail !== r.category ? ` (${r.detail})` : ''}`;
         if (!gMap[k].details.includes(itemTxt)) gMap[k].details.push(itemTxt);
       });
       displayRows = Object.values(gMap)
-        .sort((a, b) => b.count - a.count || b.totalPoints - a.totalPoints || thCollator.compare(a.studentClass, b.studentClass))
+        .sort((a, b) => b.count - a.count || thCollator.compare(a.studentClass, b.studentClass) || thCollator.compare(a.studentName, b.studentName))
         .map(g => ({ ...g, detailsText: g.details.join(', ') }));
     } else {
-      displayRows = enrichedRows;
+      displayRows = enrichedRows.map(r => {
+        const k = r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`;
+        return { ...r, studentTotalCount: perStudentTotals[k] || 1 };
+      });
     }
 
     // Split student rows into chunks of 9 students per image card so LINE NEVER downscales height!
@@ -2762,29 +2756,35 @@ function exportBehaviorReportCSV() {
     };
   });
 
+  const perStudentCounts = {};
+  enriched.forEach(r => {
+    const k = r.studentId && r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`;
+    perStudentCounts[k] = (perStudentCounts[k] || 0) + 1;
+  });
+
   let rows = [];
   if (tableMode === 'students') {
-    rows.push(['ลำดับ', 'รหัสนักเรียน', 'ชื่อ-สกุล', 'ระดับชั้น', 'ครูที่ปรึกษา', 'จำนวนครั้งที่กระทำผิด', 'สรุปพฤติกรรม/รายวิชา', 'คะแนนที่หักรวม', 'คะแนนคงเหลือ']);
+    rows.push(['ลำดับ', 'รหัสนักเรียน', 'ชื่อ-สกุล', 'ระดับชั้น', 'ครูที่ปรึกษา', 'จำนวนครั้งที่กระทำผิด', 'สรุปพฤติกรรม/รายวิชา']);
     const grouped = {};
     enriched.forEach(r => {
       const k = r.studentId && r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`;
       if (!grouped[k]) {
-        grouped[k] = { ...r, count: 0, totalPoints: 0, items: [] };
+        grouped[k] = { ...r, count: 0, items: [] };
       }
       grouped[k].count += 1;
-      grouped[k].totalPoints += r.points;
       const itemStr = `${r.category} (${r.detail})`;
       if (!grouped[k].items.includes(itemStr)) grouped[k].items.push(itemStr);
     });
     Object.values(grouped)
-      .sort((a, b) => b.count - a.count || b.totalPoints - a.totalPoints)
+      .sort((a, b) => b.count - a.count || thCollator.compare(a.studentClass, b.studentClass))
       .forEach((g, idx) => {
-        rows.push([idx + 1, g.studentId, g.studentName, g.studentClass, g.advisor, g.count, g.items.join(' | '), g.totalPoints, g.remainingScore]);
+        rows.push([idx + 1, g.studentId, g.studentName, g.studentClass, g.advisor, g.count, g.items.join(' | ')]);
       });
   } else {
-    rows.push(['ลำดับ', 'วันที่', 'รหัสนักเรียน', 'ชื่อ-สกุล', 'ระดับชั้น', 'ครูที่ปรึกษา', 'ประเภทพฤติกรรม', 'รายละเอียด/วิชา/สถานที่', 'คะแนนที่หัก', 'คะแนนคงเหลือ']);
+    rows.push(['ลำดับ', 'วันที่', 'รหัสนักเรียน', 'ชื่อ-สกุล', 'ระดับชั้น', 'ครูที่ปรึกษา', 'ประเภทพฤติกรรม', 'รายละเอียด/วิชา/สถานที่', 'จำนวนครั้งรวม']);
     enriched.forEach((r, idx) => {
-      rows.push([idx + 1, r.date, r.studentId, r.studentName, r.studentClass, r.advisor, r.category, r.detail, r.points, r.remainingScore]);
+      const k = r.studentId && r.studentId !== '-' ? r.studentId : `${r.studentName}|${r.studentClass}`;
+      rows.push([idx + 1, r.date, r.studentId, r.studentName, r.studentClass, r.advisor, r.category, r.detail, perStudentCounts[k] || 1]);
     });
   }
 
